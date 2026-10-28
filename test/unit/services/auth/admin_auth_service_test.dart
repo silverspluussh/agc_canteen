@@ -38,7 +38,15 @@ void main() {
     service = AdminAuthService(networkAPI: api, storage: storage);
 
     // Storage no-ops by default; individual tests override as needed.
-    when(() => storage.writeSecureToken(any())).thenAnswer((_) async {});
+    when(
+      () => storage.writeSecureToken(any(), expiresAt: any(named: 'expiresAt')),
+    ).thenAnswer((_) async {});
+    when(
+      () => storage.writeSecureRefreshToken(
+        any(),
+        expiresAt: any(named: 'expiresAt'),
+      ),
+    ).thenAnswer((_) async {});
     when(() => storage.writeSecureData(any(), any())).thenAnswer((_) async {});
     when(() => storage.writeAdminCredentials(any(), any()))
         .thenAnswer((_) async {});
@@ -89,9 +97,12 @@ void main() {
       expect(result.isSuccess, isTrue);
       expect(result.status, AdminAuthStatus.authenticated);
       expect(result.token, 'access-123');
-      verify(() => storage.writeSecureToken('access-123')).called(1);
-      verify(() => storage.writeSecureData('refresh_token', 'refresh-456'))
-          .called(1);
+      verify(
+        () => storage.writeSecureToken('access-123', expiresAt: null),
+      ).called(1);
+      verify(
+        () => storage.writeSecureRefreshToken('refresh-456', expiresAt: null),
+      ).called(1);
       verify(() => storage.writeAdminCredentials('user@example.com', any()))
           .called(1);
     });

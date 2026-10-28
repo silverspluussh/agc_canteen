@@ -13,7 +13,6 @@ import '../../controllers/auth_controller.dart';
 import '../../controllers/auth_settings_controller.dart';
 import '../../controllers/providers.dart';
 import '../../l10n/generated/app_localizations.dart';
-import '../../services/database/app_database.dart';
 import '../../views/widgets/pos_meal_time_refresh.widget.dart';
 import 'scan_department.dart';
 
@@ -125,20 +124,23 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
     );
   }
 
-  /// The department a scan will run against, or null when the operator still
-  /// has to choose one.
-  ///
-  /// A terminal that serves a single department auto-resolves it, so the
-  /// operator never has to pick; every other terminal must select one before a
-  /// scan can start. A scan without a department would search every enrolled
-  /// fingerprint, which is both slow and ambiguous.
-  int? _resolveDepartmentId(List<Department> departments) =>
-      resolveScanDepartmentId(
-        selectedDepartmentId: _selectedDepartmentId,
-        departmentIds: [for (final d in departments) d.id],
-      );
+  /// Resolves the department a tapped scan button should run against,
+  /// refusing the scan when a multi-department terminal has nothing selected.
+  ScanDepartmentResolution _resolveDepartmentForScan() {
+    final departments = ref.read(departmentsProvider).value ?? const [];
+    return resolveScanDepartment(
+      selectedDepartmentId: _selectedDepartmentId,
+      departmentIds: [for (final d in departments) d.id],
+    );
+  }
 
-  Future<void> _startAuth(int departmentId) async {
+  Future<void> _startAuth() async {
+    final resolution = _resolveDepartmentForScan();
+    if (resolution is ScanDepartmentRequired) {
+      showSelectDepartmentSnackBar(context);
+      return;
+    }
+    final departmentId = (resolution as ScanDepartmentReady).departmentId;
     appLog(
       '[StaffAuthPage] Scan button tapped — starting fingerprint auth (departmentId=$departmentId)',
       name: 'POS_AUTH',
@@ -148,7 +150,13 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
         .authenticate(departmentId: departmentId);
   }
 
-  Future<void> _startNfc(int departmentId) async {
+  Future<void> _startNfc() async {
+    final resolution = _resolveDepartmentForScan();
+    if (resolution is ScanDepartmentRequired) {
+      showSelectDepartmentSnackBar(context);
+      return;
+    }
+    final departmentId = (resolution as ScanDepartmentReady).departmentId;
     appLog(
       '[StaffAuthPage] Card button tapped — starting NFC auth (departmentId=$departmentId)',
       name: 'POS_AUTH',
@@ -158,7 +166,7 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
         .authenticateWithNfc(departmentId: departmentId);
   }
 
-  List<Widget> _authButtons(int? departmentId) {
+  List<Widget> _authButtons() {
     final settings = ref.watch(authSettingsProvider);
     final l10n = AppLocalizations.of(context);
     final buttons = <Widget>[];
@@ -167,7 +175,7 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
       buttons.add(
         Expanded(
           child: PosButton(
-            onPressed: departmentId == null ? null : () => _startAuth(departmentId),
+            onPressed: _startAuth,
             prefixChild: const Icon(
               Icons.fingerprint,
               color: Colors.white,
@@ -194,7 +202,7 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
         Expanded(
           child: PosButton(
             color: AppColors.success,
-            onPressed: departmentId == null ? null : () => _startNfc(departmentId),
+            onPressed: _startNfc,
             prefixChild: const Icon(Icons.nfc, color: Colors.white, size: 35),
             label: const Text(
               'Tap Card',
@@ -211,32 +219,12 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
 
     if (buttons.isEmpty) return [];
 
-    return [
-      const SizedBox(height: 20),
-      if (departmentId == null) ...[
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.info_outline, size: 18, color: AppColors.gold700),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                'Select a department to start scanning.',
-                style: TextStyle(fontSize: 15, color: AppColors.gold700),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-      ],
-      Row(children: buttons),
-    ];
+    return [const SizedBox(height: 20), Row(children: buttons)];
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(authProvider);
-    final departments = ref.watch(departmentsProvider).value ?? const [];
 
     // A single-department terminal auto-selects it so the field reflects what a
     // scan will use, without asking the operator to pick.
@@ -247,7 +235,6 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
       }
     });
 
-    final resolvedDepartmentId = _resolveDepartmentId(departments);
     return PosMealTimeRefresh(
       child: PopScope(
         canPop: false,
@@ -348,7 +335,7 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
                               !state.hasError &&
                               _fingerprintReady) ...[
                             const SizedBox(height: 15),
-                            ..._authButtons(resolvedDepartmentId),
+                            ..._authButtons(),
                           ],
                           if (state.isAuthenticating) ...[
                             const LinearProgressIndicator(),
@@ -419,7 +406,7 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
                               ),
                             ),
                             const SizedBox(height: 10),
-                            ..._authButtons(resolvedDepartmentId),
+                            ..._authButtons(),
                           ],
                         ],
                       ),

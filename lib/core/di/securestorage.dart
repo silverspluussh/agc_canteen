@@ -17,14 +17,41 @@ class SecureStorage {
     await storage.write(key: key, value: value);
   }
 
-  Future writeSecureToken(String value) async {
-    final expirationTime = DateTime.now().add(const Duration(hours: 168));
+  Future writeSecureToken(String value, {DateTime? expiresAt}) async {
+    final expirationTime =
+        expiresAt ?? DateTime.now().add(const Duration(hours: 168));
 
     await storage.write(key: 'access_token', value: value);
     await storage.write(
       key: _expirationKey,
       value: expirationTime.toIso8601String(),
     );
+  }
+
+  Future writeSecureRefreshToken(String value, {DateTime? expiresAt}) async {
+    if (expiresAt == null) {
+      await storage.write(key: 'refresh_token', value: value);
+      await storage.delete(key: 'refresh_token_expiration');
+      return;
+    }
+
+    await storage.write(key: 'refresh_token', value: value);
+    await storage.write(
+      key: 'refresh_token_expiration',
+      value: expiresAt.toIso8601String(),
+    );
+  }
+
+  Future<String?> readSecureRefreshToken() async {
+    final expirationTime = await storage.read(key: 'refresh_token_expiration');
+    if (expirationTime != null) {
+      final expirationDateTime = DateTime.tryParse(expirationTime);
+      if (expirationDateTime != null &&
+          expirationDateTime.isBefore(DateTime.now())) {
+        return null;
+      }
+    }
+    return await storage.read(key: 'refresh_token');
   }
 
   Future<String?> readSecureData(String key) async {

@@ -23,7 +23,12 @@ class AdminAuthResult {
   final String? message;
   final String? sessionToken;
 
-  const AdminAuthResult({required this.status, this.token, this.message, this.sessionToken});
+  const AdminAuthResult({
+    required this.status,
+    this.token,
+    this.message,
+    this.sessionToken,
+  });
 
   bool get isSuccess =>
       status == AdminAuthStatus.authenticated ||
@@ -82,6 +87,11 @@ class AdminAuthService {
     return null;
   }
 
+  DateTime? _parseExpiry(String? value) {
+    if (value == null || value.isEmpty) return null;
+    return DateTime.tryParse(value);
+  }
+
   Future<AdminAuthResult> login(String email, String password) async {
     appLog('Attempting admin login', name: 'AdminAuth');
     final lowerEmail = email.trim();
@@ -91,8 +101,9 @@ class AdminAuthService {
         '/auth/login',
         data: {'email': lowerEmail, 'password': password},
 
-        builder: (data)  {
-          return data;},
+        builder: (data) {
+          return data;
+        },
       );
 
       final token =
@@ -105,8 +116,12 @@ class AdminAuthService {
           _extractToken(responseData, 'sessionToken') ??
           _extractToken(responseData, 'session_token');
 
-      if (sessionToken != null && sessionToken.isNotEmpty && (token == null || token.isEmpty)) {
-        return AdminAuthResult.failure('OTP required but OTP flow has been disabled');
+      if (sessionToken != null &&
+          sessionToken.isNotEmpty &&
+          (token == null || token.isEmpty)) {
+        return AdminAuthResult.failure(
+          'OTP required but OTP flow has been disabled',
+        );
       }
 
       if (token == null || token.isEmpty) {
@@ -116,10 +131,19 @@ class AdminAuthService {
       final refreshToken =
           _extractToken(responseData, 'refreshToken') ??
           _extractToken(responseData, 'refresh_token');
+      final accessTokenExpiry = _parseExpiry(
+        _extractToken(responseData, 'accessTokenExpiry'),
+      );
+      final refreshTokenExpiry = _parseExpiry(
+        _extractToken(responseData, 'refreshTokenExpiry'),
+      );
 
-      await _storage.writeSecureToken(token);
+      await _storage.writeSecureToken(token, expiresAt: accessTokenExpiry);
       if (refreshToken != null && refreshToken.isNotEmpty) {
-        await _storage.writeSecureData('refresh_token', refreshToken);
+        await _storage.writeSecureRefreshToken(
+          refreshToken,
+          expiresAt: refreshTokenExpiry,
+        );
       }
       await _storage.writeAdminCredentials(
         lowerEmail,
@@ -151,7 +175,7 @@ class AdminAuthService {
       }
       _logger.e('Unexpected login error for $lowerEmail', error: e);
       return AdminAuthResult.failure(e.toString());
-    } 
+    }
   }
 
   // Future<AdminAuthResult> verifyOtp({
@@ -211,7 +235,7 @@ class AdminAuthService {
   Future<AdminAuthResult> tryAutoLogin() async {
     try {
       final token = await _storage.readSecureData('access_token');
-      final refreshToken = await _storage.readSecureData('refresh_token');
+      final refreshToken = await _storage.readSecureRefreshToken();
 
       // 1. If we have a cached access token, verify if it's still valid on the server via auth/session
       if (token != null && token.isNotEmpty) {
@@ -273,11 +297,23 @@ class AdminAuthService {
           final newRefreshToken =
               _extractToken(responseData, 'refreshToken') ??
               _extractToken(responseData, 'refresh_token');
+          final newAccessTokenExpiry = _parseExpiry(
+            _extractToken(responseData, 'accessTokenExpiry'),
+          );
+          final newRefreshTokenExpiry = _parseExpiry(
+            _extractToken(responseData, 'refreshTokenExpiry'),
+          );
 
           if (newAccessToken != null && newAccessToken.isNotEmpty) {
-            await _storage.writeSecureToken(newAccessToken);
+            await _storage.writeSecureToken(
+              newAccessToken,
+              expiresAt: newAccessTokenExpiry,
+            );
             if (newRefreshToken != null && newRefreshToken.isNotEmpty) {
-              await _storage.writeSecureData('refresh_token', newRefreshToken);
+              await _storage.writeSecureRefreshToken(
+                newRefreshToken,
+                expiresAt: newRefreshTokenExpiry,
+              );
             }
             _logger.i('Auto-login: refreshed token successfully');
             getIt<ActivityLogService>().log(
@@ -348,7 +384,7 @@ class AdminAuthService {
       type: 'admin_login_offline',
       message: 'Admin logged in offline: $email',
       actorType: 'admin',
-      actorName: email
+      actorName: email,
     );
     return AdminAuthResult.offline(token ?? 'offline_session');
   }
@@ -378,7 +414,8 @@ class AdminAuthService {
       _logger.i('Admin logged out — all credentials cleared');
       getIt<ActivityLogService>().log(
         type: 'admin_logout',
-        message: 'Admin logged out${cachedEmail != null ? ": $cachedEmail" : ""}',
+        message:
+            'Admin logged out${cachedEmail != null ? ": $cachedEmail" : ""}',
         actorType: 'admin',
         actorName: cachedEmail,
       );

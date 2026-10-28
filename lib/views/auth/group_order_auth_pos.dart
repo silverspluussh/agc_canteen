@@ -13,6 +13,7 @@ import 'package:agc_canteen/views/widgets/department_search_field.widget.dart';
 import 'package:agc_canteen/views/widgets/groupselector.widget.dart';
 import 'package:agc_canteen/views/widgets/voucher_card.widget.dart';
 import 'package:agc_canteen/views/widgets/pos_meal_time_refresh.widget.dart';
+import 'package:agc_canteen/views/auth/scan_department.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,7 +22,7 @@ import '../../core/di/injection_container.dart';
 import '../../services/database/activity_log_service.dart';
 import '../../services/database/app_database.dart';
 import '../../services/auth/pos_auth_service.dart';
-import '../../services/pos/quota_gate_service.dart';
+import '../../services/pos/group_order_limit.dart';
 import '../../services/print/print_service_manager.dart';
 import '../../services/print/receipt_header.dart';
 import '../../services/sync_services/sync_from_local_to_remote.dart';
@@ -37,6 +38,7 @@ class GroupOrderAuthPos extends ConsumerStatefulWidget {
 class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
   bool _fingerprintReady = false;
   bool _fingerprintInitFailed = false;
+
   /// Guards against stacking init attempts; a retry takes ~20s.
   bool _fingerprintInitInProgress = false;
   int? _selectedDepartmentId;
@@ -44,16 +46,12 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
   bool _isPlacingOrders = false;
   int _ordersPlaced = 0;
   String? _orderCode;
-  String? _staffName;
-  String? _mealType;
   String? _orderTime;
 
   void _resetOrderState() {
     _groupCount = 1;
     _ordersPlaced = 0;
     _orderCode = null;
-    _staffName = null;
-    _mealType = null;
     _orderTime = null;
     _isPlacingOrders = false;
   }
@@ -75,8 +73,6 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
         setState(() {
           _ordersPlaced = 0;
           _orderCode = null;
-          _staffName = null;
-          _mealType = null;
           _orderTime = null;
           _isPlacingOrders = false;
         });
@@ -84,11 +80,12 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
     });
   }
 
-  Future<int?> _effectiveDepartmentId() async {
-    if (_selectedDepartmentId != null) return _selectedDepartmentId;
-    final departments = ref.read(departmentsProvider).value ?? [];
-    if (departments.length == 1) return departments.first.id;
-    return null;
+  ScanDepartmentResolution _resolveDepartmentForScan() {
+    final departments = ref.read(departmentsProvider).value ?? const [];
+    return resolveScanDepartment(
+      selectedDepartmentId: _selectedDepartmentId,
+      departmentIds: [for (final d in departments) d.id],
+    );
   }
 
   Future<void> _initFingerprint() async {
@@ -181,19 +178,12 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
   }
 
   Future<void> _startAuth() async {
-    final departmentId = await _effectiveDepartmentId();
-    if (departmentId == null) {
-      final departments = ref.read(departmentsProvider).value ?? [];
-      if (departments.length > 1) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('Please select a department before scanning.'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
+    final resolution = _resolveDepartmentForScan();
+    if (resolution is ScanDepartmentRequired) {
+      showSelectDepartmentSnackBar(context);
+      return;
     }
+    final departmentId = (resolution as ScanDepartmentReady).departmentId;
 
     await ref
         .read(authProvider.notifier)
@@ -241,21 +231,13 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
           child: PosButton(
             color: AppColors.success,
             onPressed: () async {
-              final departmentId = await _effectiveDepartmentId();
-              if (departmentId == null) {
-                final departments = ref.read(departmentsProvider).value ?? [];
-                if (departments.length > 1) {
-                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Please select a department before scanning.',
-                      ),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                  return;
-                }
+              final resolution = _resolveDepartmentForScan();
+              if (resolution is ScanDepartmentRequired) {
+                showSelectDepartmentSnackBar(context);
+                return;
               }
+              final departmentId =
+                  (resolution as ScanDepartmentReady).departmentId;
               await ref
                   .read(authProvider.notifier)
                   .authenticateWithNfcOnly(departmentId: departmentId);
@@ -323,10 +305,24 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
       return;
     }
 
-    if (maxOrderCount != null &&
-        maxOrderCount > 0 &&
-        _groupCount > maxOrderCount) {
-      _groupCount = maxOrderCount;
+    final limit = checkGroupOrderLimit(
+      requested: _groupCount,
+      maxOrderCount: maxOrderCount,
+    );
+    if (!limit.allowed) {
+      if (!mounted) return;
+      setState(() {
+        _isPlacingOrders = false;
+        _ordersPlaced = 0;
+      });
+      ref.read(authProvider.notifier).reset();
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(limit.message ?? 'Group order limit exceeded.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
     }
 
     final allTypes = await db.getAllMealTypes();
@@ -357,30 +353,6 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
       return;
     }
     final price = matchedType.price;
-
-    _mealType = mealType;
-    _staffName = staffName;
-
-    // Quota gate for the whole group quantity.
-    if (staff.entityType != null && staff.entityId != null) {
-      final decision = await QuotaGateService(db: db).checkCanOrder(
-        type: staff.entityType!,
-        personId: staff.entityId!,
-        quantity: _groupCount,
-      );
-      if (!decision.allowed) {
-        if (!mounted) return;
-        setState(_resetOrderState);
-        ref.read(authProvider.notifier).reset();
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text(decision.reason ?? 'Meal quota exhausted.'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-    }
 
     try {
       final posDevices = await db.getAllPosDevices();
