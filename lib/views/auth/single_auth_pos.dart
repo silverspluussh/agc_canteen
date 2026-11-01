@@ -14,7 +14,6 @@ import '../../controllers/auth_settings_controller.dart';
 import '../../controllers/providers.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../../views/widgets/pos_meal_time_refresh.widget.dart';
-import 'scan_department.dart';
 
 class SingleAuthPosPage extends ConsumerStatefulWidget {
   const SingleAuthPosPage({super.key});
@@ -124,46 +123,22 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
     );
   }
 
-  /// Resolves the department a tapped scan button should run against,
-  /// refusing the scan when a multi-department terminal has nothing selected.
-  ScanDepartmentResolution _resolveDepartmentForScan() {
-    final departments = ref.read(departmentsProvider).value ?? const [];
-    return resolveScanDepartment(
-      selectedDepartmentId: _selectedDepartmentId,
-      departmentIds: [for (final d in departments) d.id],
-    );
-  }
-
   Future<void> _startAuth() async {
-    final resolution = _resolveDepartmentForScan();
-    if (resolution is ScanDepartmentRequired) {
-      showSelectDepartmentSnackBar(context);
-      return;
-    }
-    final departmentId = (resolution as ScanDepartmentReady).departmentId;
     appLog(
-      '[StaffAuthPage] Scan button tapped — starting fingerprint auth (departmentId=$departmentId)',
+      '[StaffAuthPage] Scan button tapped — starting fingerprint auth (unscoped)',
       name: 'POS_AUTH',
     );
-    await ref
-        .read(authProvider.notifier)
-        .authenticate(departmentId: departmentId);
+    await ref.read(authProvider.notifier).authenticate(departmentId: _selectedDepartmentId);
   }
 
   Future<void> _startNfc() async {
-    final resolution = _resolveDepartmentForScan();
-    if (resolution is ScanDepartmentRequired) {
-      showSelectDepartmentSnackBar(context);
-      return;
-    }
-    final departmentId = (resolution as ScanDepartmentReady).departmentId;
     appLog(
-      '[StaffAuthPage] Card button tapped — starting NFC auth (departmentId=$departmentId)',
+      '[StaffAuthPage] Card button tapped — starting NFC auth (unscoped)',
       name: 'POS_AUTH',
     );
     await ref
         .read(authProvider.notifier)
-        .authenticateWithNfc(departmentId: departmentId);
+        .authenticateWithNfc(departmentId: _selectedDepartmentId);
   }
 
   List<Widget> _authButtons() {
@@ -226,14 +201,7 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
   Widget build(BuildContext context) {
     final state = ref.watch(authProvider);
 
-    // A single-department terminal auto-selects it so the field reflects what a
-    // scan will use, without asking the operator to pick.
-    ref.listen(departmentsProvider, (previous, next) {
-      final list = next.value ?? const [];
-      if (_selectedDepartmentId == null && list.length == 1 && mounted) {
-        setState(() => _selectedDepartmentId = list.first.id);
-      }
-    });
+
 
     return PosMealTimeRefresh(
       child: PopScope(
@@ -292,19 +260,20 @@ class _SinglePosAuthPageState extends ConsumerState<SingleAuthPosPage> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                    "Select Department",
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
                   const SizedBox(height: 10),
                   const PosModeIndicator(),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Department (Optional)',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
                   DepartmentSearchField(
                     value: _selectedDepartmentId,
                     onChanged: (id) =>
                         setState(() => _selectedDepartmentId = id),
                   ),
+                  const SizedBox(height: 10),
                   Expanded(child: Center(child: BiometricGlow())),
                   Flexible(
                     child: SingleChildScrollView(

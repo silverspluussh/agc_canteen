@@ -9,7 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// _fingerprintInitFailed set but never rendered. These tests pin the two pieces
 /// that make the failure recoverable.
 void main() {
-  Widget wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
+  Widget wrap(Widget child) => MaterialApp(
+        theme: ThemeData(useMaterial3: false),
+        home: Scaffold(body: child),
+      );
 
   group('FingerprintReloadAction', () {
     testWidgets('is tappable when idle', (tester) async {

@@ -38,9 +38,7 @@ class _StaffManagementPageState extends ConsumerState<StaffManagementPage>
     _searchCtrl.addListener(() {
       _searchDebouncer(() {
         if (mounted) {
-          setState(
-            () => _query = _searchCtrl.text.trim().toLowerCase(),
-          );
+          setState(() => _query = _searchCtrl.text.trim().toLowerCase());
         }
       });
     });
@@ -290,19 +288,15 @@ class _StaffManagementPageState extends ConsumerState<StaffManagementPage>
     final currentAll = _currentEntries();
     final registeredCount = currentAll.where((e) => e.hasFingerprint).length;
 
-    final tabLabels = [
-      "AGCL Staff",
-      'Dependent',
-      'Visitor',
-      'Contractor',
-    ];
+    final tabLabels = ["AGCL Staff", 'Dependent', 'Visitor', 'Contractor'];
 
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
         leading: const BackButton(color: Colors.white),
-        title: Text("Personnel Management", 
-        style: const TextStyle(color: Colors.white)
+        title: Text(
+          "Personnel Management",
+          style: const TextStyle(color: Colors.white),
         ),
         backgroundColor: colorScheme.primary,
         foregroundColor: colorScheme.onPrimary,
@@ -311,10 +305,13 @@ class _StaffManagementPageState extends ConsumerState<StaffManagementPage>
           labelColor: colorScheme.onPrimary,
           unselectedLabelColor: colorScheme.onPrimary.withValues(alpha: 0.6),
           indicatorColor: colorScheme.onPrimary,
-          tabs: tabLabels.map((l) => Tab(
-
-        child: Text(l, style: const TextStyle(color: Colors.white),),
-          )).toList(),
+          tabs: tabLabels
+              .map(
+                (l) => Tab(
+                  child: Text(l, style: const TextStyle(color: Colors.white)),
+                ),
+              )
+              .toList(),
         ),
       ),
       body: _isLoading
