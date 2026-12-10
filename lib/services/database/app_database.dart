@@ -48,6 +48,80 @@ class AppDatabase extends _$AppDatabase {
   /// re-pushed on every sync pass and the error log grew without bound.
   static const int _maxBioDataSyncAttempts = 5;
 
+  /// How long a row parked in the terminal state waits before the background
+  /// push loop tries it once more. This lets transient outages (server down,
+  /// timeout) heal on their own while still bounding retries for rows that are
+  /// permanently bad.
+  static const Duration _failedRetryCooldown = Duration(hours: 1);
+
+  String get _failedRetryCutoff =>
+      DateTime.now().subtract(_failedRetryCooldown).toIso8601String();
+
+  /// A row the server still needs: pending/retryable, or parked long enough
+  /// that the cooldown has expired.
+  Expression<bool> _orderPushable(Orders t, String cutoff) {
+    final retryable = t.syncStatus.isIn([0, 3]) &
+        t.syncAttempts.isSmallerThanValue(_maxOrderSyncAttempts);
+    final parked = _orderExhausted(t) &
+        (t.syncUpdatedAt.isNull() |
+            t.syncUpdatedAt.isSmallerOrEqualValue(cutoff));
+    return retryable | parked;
+  }
+
+  /// A row that has used up its attempt budget and is not synced.
+  Expression<bool> _orderExhausted(Orders t) =>
+      t.syncStatus.isNotValue(2) &
+      (t.syncStatus.equals(4) |
+          t.syncAttempts.isBiggerOrEqualValue(_maxOrderSyncAttempts));
+
+  /// Exhausted but still inside the cooldown: not pushable yet, so it belongs
+  /// in the "Failed" bucket rather than the pending one.
+  Expression<bool> _orderAwaitingRetry(Orders t, String cutoff) =>
+      _orderExhausted(t) &
+      t.syncUpdatedAt.isNotNull() &
+      t.syncUpdatedAt.isBiggerThanValue(cutoff);
+
+  Expression<bool> _functionOrderPushable(FunctionOrders t, String cutoff) {
+    final retryable = t.syncStatus.isIn([0, 3]) &
+        t.syncAttempts.isSmallerThanValue(_maxOrderSyncAttempts);
+    final parked = _functionOrderExhausted(t) &
+        (t.syncUpdatedAt.isNull() |
+            t.syncUpdatedAt.isSmallerOrEqualValue(cutoff));
+    return retryable | parked;
+  }
+
+  Expression<bool> _functionOrderExhausted(FunctionOrders t) =>
+      t.syncStatus.isNotValue(2) &
+      (t.syncStatus.equals(4) |
+          t.syncAttempts.isBiggerOrEqualValue(_maxOrderSyncAttempts));
+
+  Expression<bool> _functionOrderAwaitingRetry(
+    FunctionOrders t,
+    String cutoff,
+  ) =>
+      _functionOrderExhausted(t) &
+      t.syncUpdatedAt.isNotNull() &
+      t.syncUpdatedAt.isBiggerThanValue(cutoff);
+
+  Expression<bool> _bioDataPushable(BioDataEntries t, String cutoff) {
+    final retryable = t.syncStatus.isIn([0, 3]) &
+        t.syncAttempts.isSmallerThanValue(_maxBioDataSyncAttempts);
+    final parked = _bioDataExhausted(t) &
+        (t.syncUpdatedAt.isNull() |
+            t.syncUpdatedAt.isSmallerOrEqualValue(cutoff));
+    return retryable | parked;
+  }
+
+  Expression<bool> _bioDataExhausted(BioDataEntries t) =>
+      t.syncStatus.isNotValue(2) &
+      (t.syncStatus.equals(4) |
+          t.syncAttempts.isBiggerOrEqualValue(_maxBioDataSyncAttempts));
+
+  Expression<bool> _bioDataAwaitingRetry(BioDataEntries t, String cutoff) =>
+      _bioDataExhausted(t) &
+      t.syncUpdatedAt.isNotNull() &
+      t.syncUpdatedAt.isBiggerThanValue(cutoff);
+
   @override
   int get schemaVersion => 10;
 
@@ -359,7 +433,15 @@ class AppDatabase extends _$AppDatabase {
     final count = countAll();
     final query = selectOnly(orders)
       ..addColumns([count])
-      ..where(orders.syncStatus.isNotValue(2));
+      ..where(_orderPushable(orders, _failedRetryCutoff));
+    return (await query.getSingle()).read(count) ?? 0;
+  }
+
+  Future<int> _countFailedOrders() async {
+    final count = countAll();
+    final query = selectOnly(orders)
+      ..addColumns([count])
+      ..where(_orderAwaitingRetry(orders, _failedRetryCutoff));
     return (await query.getSingle()).read(count) ?? 0;
   }
 
@@ -367,7 +449,15 @@ class AppDatabase extends _$AppDatabase {
     final count = countAll();
     final query = selectOnly(functionOrders)
       ..addColumns([count])
-      ..where(functionOrders.syncStatus.isNotValue(2));
+      ..where(_functionOrderPushable(functionOrders, _failedRetryCutoff));
+    return (await query.getSingle()).read(count) ?? 0;
+  }
+
+  Future<int> _countFailedFunctionOrders() async {
+    final count = countAll();
+    final query = selectOnly(functionOrders)
+      ..addColumns([count])
+      ..where(_functionOrderAwaitingRetry(functionOrders, _failedRetryCutoff));
     return (await query.getSingle()).read(count) ?? 0;
   }
 
@@ -383,7 +473,15 @@ class AppDatabase extends _$AppDatabase {
     final count = countAll();
     final query = selectOnly(bioDataEntries)
       ..addColumns([count])
-      ..where(bioDataEntries.syncStatus.isNotValue(2));
+      ..where(_bioDataPushable(bioDataEntries, _failedRetryCutoff));
+    return (await query.getSingle()).read(count) ?? 0;
+  }
+
+  Future<int> _countFailedBioData() async {
+    final count = countAll();
+    final query = selectOnly(bioDataEntries)
+      ..addColumns([count])
+      ..where(_bioDataAwaitingRetry(bioDataEntries, _failedRetryCutoff));
     return (await query.getSingle()).read(count) ?? 0;
   }
 
@@ -392,6 +490,12 @@ class AppDatabase extends _$AppDatabase {
   Future<int> countUnsyncedFunctionOrders() => _countUnsyncedFunctionOrders();
 
   Future<int> countUnsyncedBioData() => _countUnsyncedBioData();
+
+  Future<int> countFailedOrders() => _countFailedOrders();
+
+  Future<int> countFailedFunctionOrders() => _countFailedFunctionOrders();
+
+  Future<int> countFailedBioData() => _countFailedBioData();
 
   Future<int> countStaff() => staff.count().getSingle();
 
@@ -1533,11 +1637,23 @@ class AppDatabase extends _$AppDatabase {
     return (await query.getSingle()).read(count) ?? 0;
   }
 
-  Future<List<Order>> getUnsyncedOrders() => (select(orders)..where(
-        (t) =>
-            t.syncStatus.isIn([0, 3]) &
-            t.syncAttempts.isSmallerThanValue(_maxOrderSyncAttempts),
-      )).get();
+  /// Orders still owed to the server. When [includeExhausted] is true this
+  /// returns every non-synced row so the admin View and an explicit retry can
+  /// see parked rows; otherwise it returns only rows the push loop may send,
+  /// including parked rows whose cooldown has expired.
+  Future<List<Order>> getUnsyncedOrders({bool includeExhausted = false}) {
+    if (includeExhausted) {
+      return (select(orders)..where((t) => t.syncStatus.isNotValue(2))).get();
+    }
+    final cutoff = _failedRetryCutoff;
+    return (select(orders)..where((t) => _orderPushable(t, cutoff))).get();
+  }
+
+  Future<List<Order>> getFailedOrders() {
+    final cutoff = _failedRetryCutoff;
+    return (select(orders)..where((t) => _orderAwaitingRetry(t, cutoff)))
+        .get();
+  }
 
   /// Distinct people (ordered_by_id) who received a voucher in the range.
   Future<int> countDistinctPersons({
@@ -1732,6 +1848,7 @@ SELECT COUNT(*) AS c FROM (
         OrdersCompanion(
           syncStatus: const Value(2),
           syncUpdatedAt: Value(DateTime.now().toIso8601String()),
+          lastSyncError: const Value(null),
         ),
       );
 
@@ -1752,6 +1869,17 @@ SELECT COUNT(*) AS c FROM (
       ),
     );
   }
+
+  /// Re-arms parked orders for an immediate, operator-requested retry: resets
+  /// the attempt budget so one new failure does not immediately re-park them.
+  Future<int> rearmFailedOrders() => (update(orders)
+        ..where((t) => _orderExhausted(t)))
+      .write(
+        OrdersCompanion(
+          syncStatus: const Value(3),
+          syncAttempts: const Value(0),
+        ),
+      );
 
   // ─── Work Functions ───────────────────────────────────────
 
@@ -1798,15 +1926,29 @@ SELECT COUNT(*) AS c FROM (
         ]))
           .get();
 
-  Future<List<FunctionOrder>> getUnsyncedFunctionOrders() =>
-      (select(functionOrders)
-            ..where(
-              (t) =>
-                  t.syncStatus.isIn([0, 3]) &
-                  t.syncAttempts.isSmallerThanValue(_maxOrderSyncAttempts),
-            )
+  Future<List<FunctionOrder>> getUnsyncedFunctionOrders({
+    bool includeExhausted = false,
+  }) {
+    if (includeExhausted) {
+      return (select(functionOrders)
+            ..where((t) => t.syncStatus.isNotValue(2))
             ..orderBy([(t) => OrderingTerm(expression: t.createdAt)]))
           .get();
+    }
+    final cutoff = _failedRetryCutoff;
+    return (select(functionOrders)
+          ..where((t) => _functionOrderPushable(t, cutoff))
+          ..orderBy([(t) => OrderingTerm(expression: t.createdAt)]))
+        .get();
+  }
+
+  Future<List<FunctionOrder>> getFailedFunctionOrders() {
+    final cutoff = _failedRetryCutoff;
+    return (select(functionOrders)
+          ..where((t) => _functionOrderAwaitingRetry(t, cutoff))
+          ..orderBy([(t) => OrderingTerm(expression: t.createdAt)]))
+        .get();
+  }
 
   Future<void> markFunctionOrderSynced(int id) =>
       (update(functionOrders)..where((t) => t.id.equals(id))).write(
@@ -1833,6 +1975,16 @@ SELECT COUNT(*) AS c FROM (
       ),
     );
   }
+
+  /// Re-arms parked function orders for an immediate retry.
+  Future<int> rearmFailedFunctionOrders() => (update(functionOrders)
+        ..where((t) => _functionOrderExhausted(t)))
+      .write(
+        FunctionOrdersCompanion(
+          syncStatus: const Value(3),
+          syncAttempts: const Value(0),
+        ),
+      );
 
   // ─── Function issued persons (offline one-per-person) ─────
 
@@ -2119,15 +2271,29 @@ SELECT COUNT(*) AS c FROM (
 
   /// Rows still owed to the server: pending (0) or retryable (3), excluding
   /// anything that has exhausted [_maxBioDataSyncAttempts] (parked at 4).
-  Future<List<BioDataEntry>> getUnsyncedBioData() =>
-      (select(bioDataEntries)
-            ..where(
-              (t) =>
-                  t.syncStatus.isIn([0, 3]) &
-                  t.syncAttempts.isSmallerThanValue(_maxBioDataSyncAttempts),
-            )
+  Future<List<BioDataEntry>> getUnsyncedBioData({
+    bool includeExhausted = false,
+  }) {
+    if (includeExhausted) {
+      return (select(bioDataEntries)
+            ..where((t) => t.syncStatus.isNotValue(2))
             ..orderBy([(t) => OrderingTerm(expression: t.createdAt)]))
           .get();
+    }
+    final cutoff = _failedRetryCutoff;
+    return (select(bioDataEntries)
+          ..where((t) => _bioDataPushable(t, cutoff))
+          ..orderBy([(t) => OrderingTerm(expression: t.createdAt)]))
+        .get();
+  }
+
+  Future<List<BioDataEntry>> getFailedBioData() {
+    final cutoff = _failedRetryCutoff;
+    return (select(bioDataEntries)
+          ..where((t) => _bioDataAwaitingRetry(t, cutoff))
+          ..orderBy([(t) => OrderingTerm(expression: t.createdAt)]))
+        .get();
+  }
 
   Future<void> markBioDataSynced(int id) =>
       (update(bioDataEntries)..where((t) => t.id.equals(id))).write(
@@ -2155,6 +2321,16 @@ SELECT COUNT(*) AS c FROM (
       ),
     );
   }
+
+  /// Re-arms parked bio-data rows for an immediate retry.
+  Future<int> rearmFailedBioData() => (update(bioDataEntries)
+        ..where((t) => _bioDataExhausted(t)))
+      .write(
+        BioDataEntriesCompanion(
+          syncStatus: const Value(3),
+          syncAttempts: const Value(0),
+        ),
+      );
 
   Future<void> upsertBioData(BioDataEntriesCompanion entry) =>
       into(bioDataEntries).insert(

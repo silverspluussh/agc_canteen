@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:agc_canteen/core/utils/app_log.dart';
-import 'dart:typed_data';
 import 'package:agc_canteen/controllers/auth_controller.dart';
 import 'package:agc_canteen/controllers/auth_settings_controller.dart';
 import 'package:agc_canteen/controllers/providers.dart';
@@ -23,6 +22,7 @@ import '../../services/database/activity_log_service.dart';
 import '../../services/database/app_database.dart';
 import '../../services/auth/pos_auth_service.dart';
 import '../../services/pos/group_order_limit.dart';
+import '../../services/print/group_receipt.dart';
 import '../../services/print/print_service_manager.dart';
 import '../../services/print/receipt_header.dart';
 import '../../services/sync_services/sync_from_local_to_remote.dart';
@@ -412,18 +412,15 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
           );
 
           if (mounted) setState(() => _ordersPlaced = i + 1);
-
-          unawaited(
-            _printGroupReceipt(
-              orderCode: orderCode,
-              mealType: mealType,
-              staffName: staffName,
-              index: i + 1,
-              total: _groupCount,
-            ),
-          );
         }
       });
+
+      await _printGroupReceipt(
+        orderCodes: orderCodes,
+        mealType: mealType,
+        staffName: staffName,
+        time: now,
+      );
 
       unawaited(getIt<LocalToRemoteSyncService>().syncSingleOrders());
 
@@ -471,46 +468,21 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
   }
 
   Future<void> _printGroupReceipt({
-    required String orderCode,
+    required List<String> orderCodes,
     required String mealType,
     required String staffName,
-    required int index,
-    required int total,
+    required DateTime time,
   }) async {
     try {
       final printer = getIt<PrintServiceManager>();
-      final now = DateTime.now();
-      String pad(int n) => n.toString().padLeft(2, '0');
-      final date =
-          '${now.year}-${pad(now.month)}-${pad(now.day)} '
-          '${pad(now.hour)}:${pad(now.minute)}';
-
-      final b = BytesBuilder();
-
-      void ln(String s) => b.add('$s\n'.codeUnits);
-      void boldOn() => b.add(const [0x1B, 0x45, 0x01]);
-      void boldOff() => b.add(const [0x1B, 0x45, 0x00]);
-      void centerOn() => b.add(const [0x1B, 0x61, 0x01]);
-      void centerOff() => b.add(const [0x1B, 0x61, 0x00]);
-
-      centerOn();
-      ln('====================');
-      ln(await receiptHeaderName(getIt<AppDatabase>()));
-      ln('   [Group Order]');
-      ln('====================');
-      centerOn();
-      boldOn();
-      ln(orderCode);
-      boldOff();
-      ln('Time:  $date');
-      ln('Staff: $staffName');
-      ln('Meal:  ${mealType[0].toUpperCase()}${mealType.substring(1)}');
-      ln('Qty:   $index / $total');
-      ln('--------------------');
-
-      ln('');
-
-      final bytes = Uint8List.fromList(b.toBytes());
+      final header = await receiptHeaderName(getIt<AppDatabase>());
+      final bytes = buildGroupReceiptBytes(
+        header: header,
+        staffName: staffName,
+        mealType: mealType,
+        time: time,
+        orderCodes: orderCodes,
+      );
       final printed = await printer.printRawBytes(bytes);
       if (printed) {
         await printer.cutPaper();
@@ -637,7 +609,7 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
                           const LinearProgressIndicator(),
                           const SizedBox(height: 16),
                           Text(
-                            'Printing voucher ${_ordersPlaced + 1} / $_groupCount...',
+                            'Saving voucher ${_ordersPlaced + 1} / $_groupCount...',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                         ],

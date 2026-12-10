@@ -31,11 +31,17 @@ class _SyncPageState extends ConsumerState<SyncPage>
   int _unsyncedOrders = 0;
   int _unsyncedFunctionOrders = 0;
   int _unsyncedBioData = 0;
+  int _failedOrders = 0;
+  int _failedFunctionOrders = 0;
+  int _failedBioData = 0;
   DateTime? _uploadLastSync;
   bool _syncingOrders = false;
   bool _syncingFunctionOrders = false;
   bool _syncingBioData = false;
   bool _syncingAllUpload = false;
+  bool _retryingFailedOrders = false;
+  bool _retryingFailedFunctionOrders = false;
+  bool _retryingFailedBioData = false;
 
   // ── Download state ──
   int _staffCount = 0;
@@ -97,11 +103,17 @@ class _SyncPageState extends ConsumerState<SyncPage>
     final unsyncedOrders = await _db.countUnsyncedOrders();
     final unsyncedFunctionOrders = await _db.countUnsyncedFunctionOrders();
     final unsyncedBioData = await _db.countUnsyncedBioData();
+    final failedOrders = await _db.countFailedOrders();
+    final failedFunctionOrders = await _db.countFailedFunctionOrders();
+    final failedBioData = await _db.countFailedBioData();
     if (mounted) {
       setState(() {
         _unsyncedOrders = unsyncedOrders;
         _unsyncedFunctionOrders = unsyncedFunctionOrders;
         _unsyncedBioData = unsyncedBioData;
+        _failedOrders = failedOrders;
+        _failedFunctionOrders = failedFunctionOrders;
+        _failedBioData = failedBioData;
       });
     }
   }
@@ -196,6 +208,50 @@ class _SyncPageState extends ConsumerState<SyncPage>
     }
   }
 
+  Future<void> _retryFailedOrders() async {
+    setState(() => _retryingFailedOrders = true);
+    try {
+      final result = await _uploadService.retryFailedOrders();
+      if (mounted) _showResultSnackBar(result, 'Failed vouchers');
+    } finally {
+      if (mounted) {
+        setState(() => _retryingFailedOrders = false);
+        await _loadCounts();
+        await _loadUploadLastSync();
+      }
+    }
+  }
+
+  Future<void> _retryFailedFunctionOrders() async {
+    setState(() => _retryingFailedFunctionOrders = true);
+    try {
+      final result = await _uploadService.retryFailedFunctionOrders();
+      if (mounted) {
+        _showResultSnackBar(result, 'Failed function vouchers');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _retryingFailedFunctionOrders = false);
+        await _loadCounts();
+        await _loadUploadLastSync();
+      }
+    }
+  }
+
+  Future<void> _retryFailedBioData() async {
+    setState(() => _retryingFailedBioData = true);
+    try {
+      final result = await _uploadService.retryFailedBioData();
+      if (mounted) _showResultSnackBar(result, 'Failed BioData');
+    } finally {
+      if (mounted) {
+        setState(() => _retryingFailedBioData = false);
+        await _loadCounts();
+        await _loadUploadLastSync();
+      }
+    }
+  }
+
   // ── Download actions ───────────────────────────────────────
 
   Future<void> _syncDownload(
@@ -274,9 +330,14 @@ class _SyncPageState extends ConsumerState<SyncPage>
   void _showResultSnackBar(SyncResult result, String label) {
     final total = result.pushed.values.fold<int>(0, (s, v) => s + v);
     final ok = result.errors.isEmpty;
+    final extra = result.errors.length > 1
+        ? ' (+${result.errors.length - 1} more)'
+        : '';
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
-        content: Text(ok ? '$label: $total pushed' : result.errors.first),
+        content: Text(
+          ok ? '$label: $total pushed' : '${result.errors.first}$extra',
+        ),
         backgroundColor: ok ? Colors.green : Colors.red,
         duration: const Duration(seconds: 2),
       ),
@@ -293,9 +354,29 @@ class _SyncPageState extends ConsumerState<SyncPage>
     );
   }
 
-  // ── View unsynced orders modal ─────────────────────────────
+  // ── View order modals ──────────────────────────────────────
 
   Future<void> _viewUnsyncedOrders() async {
+    final orders = await _db.getUnsyncedOrders();
+    if (!mounted) return;
+    await _showOrdersSheet(title: 'Pending Orders', orders: orders);
+  }
+
+  Future<void> _viewFailedOrders() async {
+    final orders = await _db.getFailedOrders();
+    if (!mounted) return;
+    await _showOrdersSheet(
+      title: 'Failed Orders',
+      orders: orders,
+      showError: true,
+    );
+  }
+
+  Future<void> _showOrdersSheet({
+    required String title,
+    required List<Order> orders,
+    bool showError = false,
+  }) async {
     final staff = await _db.getAllStaff();
     final visitors = await _db.getAllVisitors();
     final dependents = await _db.getAllDependents();
@@ -317,9 +398,6 @@ class _SyncPageState extends ConsumerState<SyncPage>
       }
     }
 
-    if (!mounted) return;
-
-    final orders = await _db.getUnsyncedOrders();
     if (!mounted) return;
     showModalBottomSheet(
       context: context,
@@ -343,9 +421,9 @@ class _SyncPageState extends ConsumerState<SyncPage>
               ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Unsynced Orders',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 4),
             Text(
@@ -355,7 +433,13 @@ class _SyncPageState extends ConsumerState<SyncPage>
             const SizedBox(height: 8),
             Expanded(
               child: orders.isEmpty
-                  ? const Center(child: Text('No unsynced orders'))
+                  ? Center(
+                      child: Text(
+                        showError
+                            ? 'No failed orders'
+                            : 'No pending orders',
+                      ),
+                    )
                   : ListView.separated(
                       controller: scrollCtrl,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -363,8 +447,11 @@ class _SyncPageState extends ConsumerState<SyncPage>
                       separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (_, i) {
                         final o = orders[i];
+                        final hasError =
+                            showError && o.lastSyncError != null;
                         return ListTile(
                           dense: true,
+                          isThreeLine: hasError,
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 4,
                             vertical: 4,
@@ -383,11 +470,116 @@ class _SyncPageState extends ConsumerState<SyncPage>
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: Text(
-                            '${o.mealType} · ${o.groupCount} item${o.groupCount != 1 ? 's' : ''} · ${entityName(o.orderedById, o.employeeType)}',
+                            '${o.mealType} · ${o.groupCount} item${o.groupCount != 1 ? 's' : ''} · ${entityName(o.orderedById, o.employeeType)}'
+                            '${hasError ? '\n${o.lastSyncError}' : ''}',
                             style: const TextStyle(fontSize: 12),
                           ),
                         );
                       },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── Failed function orders / bio-data modals ───────────────
+
+  Future<void> _viewFailedFunctionOrders() async {
+    final orders = await _db.getFailedFunctionOrders();
+    if (!mounted) return;
+    _showSimpleListSheet(
+      title: 'Failed Function Vouchers',
+      emptyText: 'No failed function vouchers',
+      rows: orders
+          .map(
+            (o) => (
+              title: o.orderCode,
+              subtitle:
+                  '${o.mealType} · qty ${o.quantity}'
+                  '${o.lastSyncError != null ? '\n${o.lastSyncError}' : ''}',
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  Future<void> _viewFailedBioData() async {
+    final entries = await _db.getFailedBioData();
+    if (!mounted) return;
+    _showSimpleListSheet(
+      title: 'Failed BioData',
+      emptyText: 'No failed BioData',
+      rows: entries
+          .map(
+            (e) => (
+              title: 'Template #${e.id}',
+              subtitle:
+                  '${e.finger}'
+                  '${e.lastSyncError != null ? '\n${e.lastSyncError}' : ''}',
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  void _showSimpleListSheet({
+    required String title,
+    required String emptyText,
+    required List<({String title, String subtitle})> rows,
+  }) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.6,
+        maxChildSize: 0.9,
+        builder: (_, scrollCtrl) => Column(
+          children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${rows.length} records',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: rows.isEmpty
+                  ? Center(child: Text(emptyText))
+                  : ListView.separated(
+                      controller: scrollCtrl,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      itemCount: rows.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (_, i) => ListTile(
+                        dense: true,
+                        title: Text(
+                          rows[i].title,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          rows[i].subtitle,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
                     ),
             ),
           ],
@@ -584,6 +776,50 @@ class _SyncPageState extends ConsumerState<SyncPage>
                 _unsyncedBioData > 0 && !_syncingAllUpload ? _syncBioDataUpload : null,
             onView: null,
           ),
+
+          if (_failedOrders > 0 ||
+              _failedFunctionOrders > 0 ||
+              _failedBioData > 0) ...[
+            const SizedBox(height: 24),
+            _sectionHeader('Failed Uploads'),
+            const SizedBox(height: 10),
+            if (_failedOrders > 0) ...[
+              _SyncStatCard(
+                icon: Icons.error_outline,
+                label: 'Failed Vouchers',
+                count: _failedOrders,
+                syncing: _retryingFailedOrders,
+                syncLabel: 'Retry',
+                onSync: _retryingFailedOrders ? null : _retryFailedOrders,
+                onView: _viewFailedOrders,
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_failedFunctionOrders > 0) ...[
+              _SyncStatCard(
+                icon: Icons.event_busy_outlined,
+                label: 'Failed Function Vouchers',
+                count: _failedFunctionOrders,
+                syncing: _retryingFailedFunctionOrders,
+                syncLabel: 'Retry',
+                onSync: _retryingFailedFunctionOrders
+                    ? null
+                    : _retryFailedFunctionOrders,
+                onView: _viewFailedFunctionOrders,
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_failedBioData > 0)
+              _SyncStatCard(
+                icon: Icons.fingerprint,
+                label: 'Failed BioData',
+                count: _failedBioData,
+                syncing: _retryingFailedBioData,
+                syncLabel: 'Retry',
+                onSync: _retryingFailedBioData ? null : _retryFailedBioData,
+                onView: _viewFailedBioData,
+              ),
+          ],
 
           const SizedBox(height: 24),
           _sectionHeader('Last Upload'),
@@ -964,6 +1200,7 @@ class _SyncStatCard extends StatelessWidget {
   final String label;
   final int count;
   final bool syncing;
+  final String syncLabel;
   final VoidCallback? onSync;
   final VoidCallback? onView;
 
@@ -972,6 +1209,7 @@ class _SyncStatCard extends StatelessWidget {
     required this.label,
     required this.count,
     required this.syncing,
+    this.syncLabel = 'Sync',
     this.onSync,
     this.onView,
   });
@@ -1109,9 +1347,9 @@ class _SyncStatCard extends StatelessWidget {
                               ),
                         label: syncing
                             ? const SizedBox.shrink()
-                            : const Text(
-                                'Sync',
-                                style: TextStyle(
+                            : Text(
+                                syncLabel,
+                                style: const TextStyle(
                                   fontSize: 13,
                                   color: Colors.white,
                                 ),

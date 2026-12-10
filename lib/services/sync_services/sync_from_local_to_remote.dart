@@ -9,6 +9,7 @@ import '../database/app_database.dart';
 import '../auth/admin_auth_service.dart';
 import '../../core/di/injection_container.dart';
 import '../../core/network/network_api_dio.dart';
+import '../../core/network/server_health.dart';
 import 'sync_mutex.dart';
 
 class LocalToRemoteSyncService {
@@ -26,7 +27,19 @@ class LocalToRemoteSyncService {
 
   Future<SyncResult>? _syncOrdersInFlight;
   Future<SyncResult>? _syncBioInFlight;
+  Future<SyncResult>? _syncFunctionOrdersInFlight;
   Future<SyncResult>? _syncAllInFlight;
+
+  /// Whether the in-flight run already includes parked/exhausted rows. A manual
+  /// retry must not silently reuse a background run that skipped them.
+  bool _syncOrdersInFlightIncludesExhausted = false;
+  bool _syncBioInFlightIncludesExhausted = false;
+  bool _syncFunctionOrdersInFlightIncludesExhausted = false;
+  bool _syncAllInFlightIncludesExhausted = false;
+
+  /// Advisory server reachability probe used before an operator-requested retry.
+  /// Injected so tests can run without touching the network.
+  final Future<ServerStatus> Function() _serverHealthCheck;
 
   LocalToRemoteSyncService({
     required AppDatabase db,
@@ -34,11 +47,13 @@ class LocalToRemoteSyncService {
     Connectivity? connectivity,
     Logger? logger,
     SyncMutex? bioDataLock,
+    Future<ServerStatus> Function()? serverHealthCheck,
   }) : _db = db,
        _networkAPI = networkAPI,
        _connectivity = connectivity ?? Connectivity(),
        _logger = logger ?? createAppLogger(),
-       _bioDataLock = bioDataLock ?? SyncMutex();
+       _bioDataLock = bioDataLock ?? SyncMutex(),
+       _serverHealthCheck = serverHealthCheck ?? ServerHealth.check;
 
   Future<DateTime?> get lastSync async {
     final prefs = await SharedPreferences.getInstance();
@@ -62,14 +77,26 @@ class LocalToRemoteSyncService {
   ///
   /// Single-flight: the periodic scheduler, manual Sync screen and post-write
   /// triggers can all call this at once, and overlapping runs would re-push the
-  /// same pending rows. Concurrent callers share the run in flight.
-  Future<SyncResult> syncAll() {
-    return _syncAllInFlight ??= _syncAllImpl().whenComplete(() {
+  /// same pending rows. Concurrent callers share the run in flight, except that
+  /// a broader [includeExhausted] request waits for the current run and then
+  /// performs its own pass so parked rows are not skipped.
+  Future<SyncResult> syncAll({bool includeExhausted = false}) {
+    final inFlight = _syncAllInFlight;
+    if (inFlight != null) {
+      if (!includeExhausted || _syncAllInFlightIncludesExhausted) {
+        return inFlight;
+      }
+      return inFlight.then((_) => syncAll(includeExhausted: true));
+    }
+    _syncAllInFlightIncludesExhausted = includeExhausted;
+    return _syncAllInFlight =
+        _syncAllImpl(includeExhausted: includeExhausted).whenComplete(() {
       _syncAllInFlight = null;
+      _syncAllInFlightIncludesExhausted = false;
     });
   }
 
-  Future<SyncResult> _syncAllImpl() async {
+  Future<SyncResult> _syncAllImpl({required bool includeExhausted}) async {
     final pushed = <String, int>{};
     final errors = <String>[];
 
@@ -82,15 +109,19 @@ class LocalToRemoteSyncService {
     }
 
     try {
-      final orderResult = await syncSingleOrders();
+      final orderResult = await syncSingleOrders(
+        includeExhausted: includeExhausted,
+      );
       pushed.addAll(orderResult.pushed);
       errors.addAll(orderResult.errors);
 
-      final bioResult = await syncBioData();
+      final bioResult = await syncBioData(includeExhausted: includeExhausted);
       pushed.addAll(bioResult.pushed);
       errors.addAll(bioResult.errors);
 
-      final functionOrderResult = await syncFunctionOrders();
+      final functionOrderResult = await syncFunctionOrders(
+        includeExhausted: includeExhausted,
+      );
       pushed.addAll(functionOrderResult.pushed);
       errors.addAll(functionOrderResult.errors);
 
@@ -102,26 +133,96 @@ class LocalToRemoteSyncService {
     return SyncResult(pushed: pushed, pulled: {}, errors: errors);
   }
 
-  Future<SyncResult> syncSingleOrders() {
-    return _syncOrdersInFlight ??= _syncSingleOrdersImpl().whenComplete(() {
-      _syncOrdersInFlight = null;
-    });
+  /// Gate for operator-requested retries: never re-arm or touch the server
+  /// without internet, and skip the attempt while the API itself is unreachable
+  /// so a server outage does not burn through the retry budget.
+  Future<SyncResult?> _retryGate() async {
+    if (!await isOnline) {
+      return const SyncResult(
+        pushed: <String, int>{},
+        pulled: <String, int>{},
+        errors: ['No internet connection'],
+      );
+    }
+    final status = await _serverHealthCheck();
+    if (status != ServerStatus.ok) {
+      return SyncResult(
+        pushed: const <String, int>{},
+        pulled: const <String, int>{},
+        errors: ['Server unreachable (${status.name})'],
+      );
+    }
+    return null;
   }
 
-  Future<SyncResult>? _syncFunctionOrdersInFlight;
+  /// Re-arms parked orders and pushes them immediately. Only runs while online
+  /// and the server is reachable.
+  Future<SyncResult> retryFailedOrders() async {
+    final gate = await _retryGate();
+    if (gate != null) return gate;
+    await _db.rearmFailedOrders();
+    return syncSingleOrders(includeExhausted: true);
+  }
+
+  /// Re-arms parked function orders and pushes them immediately.
+  Future<SyncResult> retryFailedFunctionOrders() async {
+    final gate = await _retryGate();
+    if (gate != null) return gate;
+    await _db.rearmFailedFunctionOrders();
+    return syncFunctionOrders(includeExhausted: true);
+  }
+
+  /// Re-arms parked bio-data rows and pushes them immediately.
+  Future<SyncResult> retryFailedBioData() async {
+    final gate = await _retryGate();
+    if (gate != null) return gate;
+    await _db.rearmFailedBioData();
+    return syncBioData(includeExhausted: true);
+  }
+
+  Future<SyncResult> syncSingleOrders({bool includeExhausted = false}) {
+    final inFlight = _syncOrdersInFlight;
+    if (inFlight != null) {
+      if (!includeExhausted || _syncOrdersInFlightIncludesExhausted) {
+        return inFlight;
+      }
+      return inFlight.then((_) => syncSingleOrders(includeExhausted: true));
+    }
+    _syncOrdersInFlightIncludesExhausted = includeExhausted;
+    return _syncOrdersInFlight = _syncSingleOrdersImpl(
+      includeExhausted: includeExhausted,
+    ).whenComplete(() {
+      _syncOrdersInFlight = null;
+      _syncOrdersInFlightIncludesExhausted = false;
+    });
+  }
 
   /// Pushes function orders. Mirrors [syncSingleOrders]: batch first, then fall
   /// back to per-row pushes so one rejected order cannot block the batch.
   ///
   /// The uuid is the server's idempotency key, so a retried batch is safe.
-  Future<SyncResult> syncFunctionOrders() {
-    return _syncFunctionOrdersInFlight ??= _syncFunctionOrdersImpl()
-        .whenComplete(() {
-          _syncFunctionOrdersInFlight = null;
-        });
+  Future<SyncResult> syncFunctionOrders({bool includeExhausted = false}) {
+    final inFlight = _syncFunctionOrdersInFlight;
+    if (inFlight != null) {
+      if (!includeExhausted || _syncFunctionOrdersInFlightIncludesExhausted) {
+        return inFlight;
+      }
+      return inFlight.then(
+        (_) => syncFunctionOrders(includeExhausted: true),
+      );
+    }
+    _syncFunctionOrdersInFlightIncludesExhausted = includeExhausted;
+    return _syncFunctionOrdersInFlight = _syncFunctionOrdersImpl(
+      includeExhausted: includeExhausted,
+    ).whenComplete(() {
+      _syncFunctionOrdersInFlight = null;
+      _syncFunctionOrdersInFlightIncludesExhausted = false;
+    });
   }
 
-  Future<SyncResult> _syncFunctionOrdersImpl() async {
+  Future<SyncResult> _syncFunctionOrdersImpl({
+    required bool includeExhausted,
+  }) async {
     final pushed = <String, int>{};
     final pulled = <String, int>{};
     final errors = <String>[];
@@ -135,7 +236,9 @@ class LocalToRemoteSyncService {
     }
 
     try {
-      final orders = await _db.getUnsyncedFunctionOrders();
+      final orders = await _db.getUnsyncedFunctionOrders(
+        includeExhausted: includeExhausted,
+      );
       if (orders.isEmpty) {
         return SyncResult(pushed: pushed, pulled: pulled, errors: errors);
       }
@@ -264,7 +367,9 @@ class LocalToRemoteSyncService {
     }
   }
 
-  Future<SyncResult> _syncSingleOrdersImpl() async {
+  Future<SyncResult> _syncSingleOrdersImpl({
+    required bool includeExhausted,
+  }) async {
     final pushed = <String, int>{};
     final pulled = <String, int>{};
     final errors = <String>[];
@@ -278,7 +383,9 @@ class LocalToRemoteSyncService {
     }
 
     try {
-      final orders = await _db.getUnsyncedOrders();
+      final orders = await _db.getUnsyncedOrders(
+        includeExhausted: includeExhausted,
+      );
       if (orders.isEmpty) {
         return SyncResult(pushed: pushed, pulled: pulled, errors: errors);
       }
@@ -386,14 +493,28 @@ class LocalToRemoteSyncService {
 
   // ─── BioData Sync ──────────────────────────────────────────
 
-  Future<SyncResult> syncBioData() {
-    return _syncBioInFlight ??=
-        _bioDataLock.synchronized(_syncBioDataImpl).whenComplete(() {
+  Future<SyncResult> syncBioData({bool includeExhausted = false}) {
+    final inFlight = _syncBioInFlight;
+    if (inFlight != null) {
+      if (!includeExhausted || _syncBioInFlightIncludesExhausted) {
+        return inFlight;
+      }
+      return inFlight.then((_) => syncBioData(includeExhausted: true));
+    }
+    _syncBioInFlightIncludesExhausted = includeExhausted;
+    return _syncBioInFlight = _bioDataLock
+        .synchronized(
+          () => _syncBioDataImpl(includeExhausted: includeExhausted),
+        )
+        .whenComplete(() {
       _syncBioInFlight = null;
+      _syncBioInFlightIncludesExhausted = false;
     });
   }
 
-  Future<SyncResult> _syncBioDataImpl() async {
+  Future<SyncResult> _syncBioDataImpl({
+    required bool includeExhausted,
+  }) async {
     final pushed = <String, int>{};
     final errors = <String>[];
 
@@ -406,7 +527,9 @@ class LocalToRemoteSyncService {
     }
 
     try {
-      final unsynced = await _db.getUnsyncedBioData();
+      final unsynced = await _db.getUnsyncedBioData(
+        includeExhausted: includeExhausted,
+      );
       if (unsynced.isEmpty) {
         return SyncResult(pushed: pushed, pulled: {}, errors: errors);
       }

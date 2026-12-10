@@ -15,6 +15,7 @@ import '../../services/database/activity_log_service.dart';
 import '../../services/database/app_database.dart';
 import '../../services/pos/pos_mode_store.dart';
 import '../../services/pos/quota_gate_service.dart';
+import '../../services/print/group_receipt.dart';
 import '../../services/print/print_service_manager.dart';
 import '../../services/print/receipt_header.dart';
 import '../../services/sync_services/sync_from_local_to_remote.dart';
@@ -25,12 +26,11 @@ Future<void> _printManualReceipt({
   required String mealType,
   required String staffName,
   String? description,
-  bool isGroup = false,
 }) async {
   try {
     final printer = getIt<PrintServiceManager>();
     final now = DateTime.now();
-    final pad = (int n) => n.toString().padLeft(2, '0');
+    String pad(int n) => n.toString().padLeft(2, '0');
     final date = '${now.year}-${pad(now.month)}-${pad(now.day)} '
         '${pad(now.hour)}:${pad(now.minute)}';
 
@@ -47,7 +47,6 @@ Future<void> _printManualReceipt({
     centerOn();
     ln('====================');
     ln(header);
-    if (isGroup) ln('   [Group Order]');
     ln('====================');
     centerOn();
     boldOn();
@@ -65,6 +64,31 @@ Future<void> _printManualReceipt({
     ln('');
 
     final bytes = Uint8List.fromList(b.toBytes());
+    final printed = await printer.printRawBytes(bytes);
+    if (printed) {
+      await printer.cutPaper();
+    }
+  } catch (_) {}
+}
+
+Future<void> _printManualGroupReceipt({
+  required List<String> orderCodes,
+  required String mealType,
+  required String staffName,
+  String? description,
+  DateTime? time,
+}) async {
+  try {
+    final printer = getIt<PrintServiceManager>();
+    final header = await receiptHeaderName(getIt<AppDatabase>());
+    final bytes = buildGroupReceiptBytes(
+      header: header,
+      staffName: staffName,
+      mealType: mealType,
+      time: time ?? DateTime.now(),
+      orderCodes: orderCodes,
+      description: description,
+    );
     final printed = await printer.printRawBytes(bytes);
     if (printed) {
       await printer.cutPaper();
@@ -534,16 +558,15 @@ class _GroupOrderTabState extends State<_GroupOrderTab> {
               syncUpdatedAt: const Value.absent(),
             ),
           );
-
-          unawaited(_printManualReceipt(
-            orderCode: orderCode,
-            mealType: mealTypeName,
-            staffName: staffName,
-            description: desc.isEmpty ? mealTypeName : desc,
-            isGroup: true,
-          ));
         }
       });
+
+      await _printManualGroupReceipt(
+        orderCodes: orderCodes,
+        mealType: mealTypeName,
+        staffName: staffName,
+        description: desc.isEmpty ? null : desc,
+      );
 
       unawaited(getIt<LocalToRemoteSyncService>().syncSingleOrders());
 
@@ -565,7 +588,9 @@ class _GroupOrderTabState extends State<_GroupOrderTab> {
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
-          content: Text('$_totalQty vouchers printed ($mealTypeName)'),
+          content: Text(
+            'Group receipt printed — $_totalQty vouchers ($mealTypeName)',
+          ),
           backgroundColor: Colors.green,
         ),
       );
