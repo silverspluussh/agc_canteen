@@ -112,4 +112,81 @@ void main() {
     expect(secondResult, isNotNull);
     expect(secondResult!.assignedToId, 2);
   });
+
+  group('groupOrderOnly', () {
+    test(
+      'rejects a card whose staff owner is not allowed group orders',
+      () async {
+        await seedStaff(db, id: 5, allowGroupOrder: false);
+        await seedNfcCard(
+          db,
+          id: 1,
+          tagId: 'STAFF1',
+          assignedToId: 5,
+          assignedToType: 'permanent',
+        );
+
+        final future = nfcAuth.readCard(groupOrderOnly: true);
+        await pumpEventLoop();
+        tagController.add({'tagId': 'STAFF1'});
+
+        expect(await future, isNull);
+      },
+    );
+
+    test('accepts a card whose staff owner is allowed group orders', () async {
+      await seedStaff(db, id: 5, allowGroupOrder: true);
+      await seedNfcCard(
+        db,
+        id: 1,
+        tagId: 'STAFF1',
+        assignedToId: 5,
+        assignedToType: 'permanent',
+      );
+
+      final future = nfcAuth.readCard(groupOrderOnly: true);
+      await pumpEventLoop();
+      tagController.add({'tagId': 'STAFF1'});
+
+      expect((await future)?.assignedToId, 5);
+    });
+
+    test(
+      'accepts a contractor card only when the contractor is allowed',
+      () async {
+        await seedContractorStaff(db, id: 6, allowGroupOrder: true);
+        await seedNfcCard(
+          db,
+          id: 1,
+          tagId: 'CONT1',
+          assignedToId: 6,
+          assignedToType: 'contractor',
+        );
+
+        final future = nfcAuth.readCard(groupOrderOnly: true);
+        await pumpEventLoop();
+        tagController.add({'tagId': 'CONT1'});
+
+        expect((await future)?.assignedToId, 6);
+      },
+    );
+
+    test('rejects dependent and visitor cards for group orders', () async {
+      await seedStaff(db, id: 5, allowGroupOrder: true);
+      await seedDependent(db, id: 7, staffId: 5);
+      await seedNfcCard(
+        db,
+        id: 1,
+        tagId: 'DEP1',
+        assignedToId: 7,
+        assignedToType: 'dependent',
+      );
+
+      final future = nfcAuth.readCard(groupOrderOnly: true);
+      await pumpEventLoop();
+      tagController.add({'tagId': 'DEP1'});
+
+      expect(await future, isNull);
+    });
+  });
 }

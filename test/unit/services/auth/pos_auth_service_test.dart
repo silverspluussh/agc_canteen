@@ -60,8 +60,12 @@ void main() {
 
   group('authenticateWithFingerprint', () {
     test('returns notEnrolled when no fingerprint match is found', () async {
-      when(() => fingerprintAuth.authenticate(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => null);
+      when(
+        () => fingerprintAuth.authenticate(
+          departmentId: any(named: 'departmentId'),
+          groupOrderOnly: false,
+        ),
+      ).thenAnswer((_) async => null);
 
       final result = await posAuth.authenticateWithFingerprint();
 
@@ -73,8 +77,12 @@ void main() {
       await seedStaff(db, id: 10, firstName: 'Ada', lastName: 'Lovelace');
       await setupTestLocator(db: db);
 
-      when(() => fingerprintAuth.authenticate(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => bioDataEntry(staffId: 10));
+      when(
+        () => fingerprintAuth.authenticate(
+          departmentId: any(named: 'departmentId'),
+          groupOrderOnly: false,
+        ),
+      ).thenAnswer((_) async => bioDataEntry(staffId: 10));
 
       final result = await posAuth.authenticateWithFingerprint();
 
@@ -88,8 +96,12 @@ void main() {
       await seedDependent(db, id: 20, fullname: 'Baby Lovelace');
       await setupTestLocator(db: db);
 
-      when(() => fingerprintAuth.authenticate(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => bioDataEntry(dependentId: 20));
+      when(
+        () => fingerprintAuth.authenticate(
+          departmentId: any(named: 'departmentId'),
+          groupOrderOnly: false,
+        ),
+      ).thenAnswer((_) async => bioDataEntry(dependentId: 20));
 
       final result = await posAuth.authenticateWithFingerprint();
 
@@ -99,27 +111,38 @@ void main() {
       expect(result.displayName, 'Baby Lovelace');
     });
 
-    test('resolves matched contractor staff via contractorStaffId FK', () async {
-      await seedContractorStaff(db, id: 30, name: 'Contract Bob');
-      await setupTestLocator(db: db);
+    test(
+      'resolves matched contractor staff via contractorStaffId FK',
+      () async {
+        await seedContractorStaff(db, id: 30, name: 'Contract Bob');
+        await setupTestLocator(db: db);
 
-      when(() => fingerprintAuth.authenticate(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => bioDataEntry(contractorStaffId: 30));
+        when(
+          () => fingerprintAuth.authenticate(
+            departmentId: any(named: 'departmentId'),
+            groupOrderOnly: false,
+          ),
+        ).thenAnswer((_) async => bioDataEntry(contractorStaffId: 30));
 
-      final result = await posAuth.authenticateWithFingerprint();
+        final result = await posAuth.authenticateWithFingerprint();
 
-      expect(result.isAuthenticated, isTrue);
-      expect(result.entityId, 30);
-      expect(result.entityType, EmployeeType.contractor);
-      expect(result.displayName, 'Contract Bob');
-    });
+        expect(result.isAuthenticated, isTrue);
+        expect(result.entityId, 30);
+        expect(result.entityType, EmployeeType.contractor);
+        expect(result.displayName, 'Contract Bob');
+      },
+    );
 
     test('resolves matched visitor via visitorId FK', () async {
       await seedVisitor(db, id: 40, name: 'Visiting Carol');
       await setupTestLocator(db: db);
 
-      when(() => fingerprintAuth.authenticate(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => bioDataEntry(visitorId: 40));
+      when(
+        () => fingerprintAuth.authenticate(
+          departmentId: any(named: 'departmentId'),
+          groupOrderOnly: false,
+        ),
+      ).thenAnswer((_) async => bioDataEntry(visitorId: 40));
 
       final result = await posAuth.authenticateWithFingerprint();
 
@@ -132,8 +155,12 @@ void main() {
     test('returns entityNotFound when bio match has no FK set', () async {
       await setupTestLocator(db: db);
 
-      when(() => fingerprintAuth.authenticate(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => bioDataEntry());
+      when(
+        () => fingerprintAuth.authenticate(
+          departmentId: any(named: 'departmentId'),
+          groupOrderOnly: false,
+        ),
+      ).thenAnswer((_) async => bioDataEntry());
 
       final result = await posAuth.authenticateWithFingerprint();
 
@@ -141,23 +168,52 @@ void main() {
       expect(result.failureReason, AuthFailureReason.entityNotFound);
     });
 
-    test('returns entityNotFound when staff FK points to a deleted staff row', () async {
-      await setupTestLocator(db: db);
+    test(
+      'returns entityNotFound when staff FK points to a deleted staff row',
+      () async {
+        await setupTestLocator(db: db);
 
-      when(() => fingerprintAuth.authenticate(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => bioDataEntry(staffId: 999));
+        when(
+          () => fingerprintAuth.authenticate(
+            departmentId: any(named: 'departmentId'),
+            groupOrderOnly: false,
+          ),
+        ).thenAnswer((_) async => bioDataEntry(staffId: 999));
 
-      final result = await posAuth.authenticateWithFingerprint();
+        final result = await posAuth.authenticateWithFingerprint();
 
-      expect(result.isAuthenticated, isFalse);
-      expect(result.failureReason, AuthFailureReason.entityNotFound);
+        expect(result.isAuthenticated, isFalse);
+        expect(result.failureReason, AuthFailureReason.entityNotFound);
+      },
+    );
+
+    test('passes groupOrderOnly through to fingerprint auth', () async {
+      when(
+        () => fingerprintAuth.authenticate(
+          departmentId: any(named: 'departmentId'),
+          groupOrderOnly: true,
+        ),
+      ).thenAnswer((_) async => null);
+
+      await posAuth.authenticateWithFingerprint(groupOrderOnly: true);
+
+      verify(
+        () => fingerprintAuth.authenticate(
+          departmentId: null,
+          groupOrderOnly: true,
+        ),
+      ).called(1);
     });
   });
 
   group('authenticateWithNfc', () {
     test('returns notEnrolled when no card is read', () async {
-      when(() => nfcAuth.readCard(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => null);
+      when(
+        () => nfcAuth.readCard(
+          departmentId: any(named: 'departmentId'),
+          groupOrderOnly: false,
+        ),
+      ).thenAnswer((_) async => null);
 
       final result = await posAuth.authenticateWithNfc();
 
@@ -165,19 +221,26 @@ void main() {
       expect(result.failureReason, AuthFailureReason.notEnrolled);
     });
 
-    test('returns notEnrolled when card has no assignedToId/assignedToType', () async {
-      await setupTestLocator(db: db);
-      await seedNfcCard(db, id: 1, tagId: 'TAG1');
-      final card = await db.getCardByTagId('TAG1');
+    test(
+      'returns notEnrolled when card has no assignedToId/assignedToType',
+      () async {
+        await setupTestLocator(db: db);
+        await seedNfcCard(db, id: 1, tagId: 'TAG1');
+        final card = await db.getCardByTagId('TAG1');
 
-      when(() => nfcAuth.readCard(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => card);
+        when(
+          () => nfcAuth.readCard(
+            departmentId: any(named: 'departmentId'),
+            groupOrderOnly: false,
+          ),
+        ).thenAnswer((_) async => card);
 
-      final result = await posAuth.authenticateWithNfc();
+        final result = await posAuth.authenticateWithNfc();
 
-      expect(result.isAuthenticated, isFalse);
-      expect(result.failureReason, AuthFailureReason.notEnrolled);
-    });
+        expect(result.isAuthenticated, isFalse);
+        expect(result.failureReason, AuthFailureReason.notEnrolled);
+      },
+    );
 
     test('resolves a dependent when assignedToType is dependent', () async {
       await seedDependent(db, id: 50, fullname: 'Card Dependent');
@@ -191,8 +254,12 @@ void main() {
       );
       final card = await db.getCardByTagId('TAG2');
 
-      when(() => nfcAuth.readCard(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => card);
+      when(
+        () => nfcAuth.readCard(
+          departmentId: any(named: 'departmentId'),
+          groupOrderOnly: false,
+        ),
+      ).thenAnswer((_) async => card);
 
       final result = await posAuth.authenticateWithNfc();
 
@@ -214,8 +281,12 @@ void main() {
       );
       final card = await db.getCardByTagId('TAG3');
 
-      when(() => nfcAuth.readCard(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => card);
+      when(
+        () => nfcAuth.readCard(
+          departmentId: any(named: 'departmentId'),
+          groupOrderOnly: false,
+        ),
+      ).thenAnswer((_) async => card);
 
       final result = await posAuth.authenticateWithNfc();
 
@@ -225,51 +296,74 @@ void main() {
       expect(result.displayName, 'Grace Hopper');
     });
 
-    test('returns entityNotFound when assignedToType is a known type but the entity row is missing', () async {
-      await setupTestLocator(db: db);
-      await seedNfcCard(
-        db,
-        id: 4,
-        tagId: 'TAG4',
-        assignedToId: 999,
-        assignedToType: 'visitor',
-      );
-      final card = await db.getCardByTagId('TAG4');
-
-      when(() => nfcAuth.readCard(departmentId: any(named: 'departmentId')))
-          .thenAnswer((_) async => card);
-
-      final result = await posAuth.authenticateWithNfc();
-
-      expect(result.isAuthenticated, isFalse);
-      expect(result.failureReason, AuthFailureReason.entityNotFound);
-    });
-
     test(
-      'falls back to probing staff/dependent/contractor/visitor tables when '
-      'assignedToType cannot be parsed',
+      'returns entityNotFound when assignedToType is a known type but the entity row is missing',
       () async {
-        await seedVisitor(db, id: 70, name: 'Unparsed Type Visitor');
         await setupTestLocator(db: db);
         await seedNfcCard(
           db,
-          id: 5,
-          tagId: 'TAG5',
-          assignedToId: 70,
-          assignedToType: 'some_unknown_type',
+          id: 4,
+          tagId: 'TAG4',
+          assignedToId: 999,
+          assignedToType: 'visitor',
         );
-        final card = await db.getCardByTagId('TAG5');
+        final card = await db.getCardByTagId('TAG4');
 
-        when(() => nfcAuth.readCard(departmentId: any(named: 'departmentId')))
-            .thenAnswer((_) async => card);
+        when(
+          () => nfcAuth.readCard(
+            departmentId: any(named: 'departmentId'),
+            groupOrderOnly: false,
+          ),
+        ).thenAnswer((_) async => card);
 
         final result = await posAuth.authenticateWithNfc();
 
-        expect(result.isAuthenticated, isTrue);
-        expect(result.entityId, 70);
-        expect(result.entityType, EmployeeType.visitor);
+        expect(result.isAuthenticated, isFalse);
+        expect(result.failureReason, AuthFailureReason.entityNotFound);
       },
     );
+
+    test('falls back to probing staff/dependent/contractor/visitor tables when '
+        'assignedToType cannot be parsed', () async {
+      await seedVisitor(db, id: 70, name: 'Unparsed Type Visitor');
+      await setupTestLocator(db: db);
+      await seedNfcCard(
+        db,
+        id: 5,
+        tagId: 'TAG5',
+        assignedToId: 70,
+        assignedToType: 'some_unknown_type',
+      );
+      final card = await db.getCardByTagId('TAG5');
+
+      when(
+        () => nfcAuth.readCard(
+          departmentId: any(named: 'departmentId'),
+          groupOrderOnly: false,
+        ),
+      ).thenAnswer((_) async => card);
+
+      final result = await posAuth.authenticateWithNfc();
+
+      expect(result.isAuthenticated, isTrue);
+      expect(result.entityId, 70);
+      expect(result.entityType, EmployeeType.visitor);
+    });
+
+    test('passes groupOrderOnly through to NFC auth', () async {
+      when(
+        () => nfcAuth.readCard(
+          departmentId: any(named: 'departmentId'),
+          groupOrderOnly: true,
+        ),
+      ).thenAnswer((_) async => null);
+
+      await posAuth.authenticateWithNfc(groupOrderOnly: true);
+
+      verify(
+        () => nfcAuth.readCard(departmentId: null, groupOrderOnly: true),
+      ).called(1);
+    });
   });
 
   group('cancelAuth', () {

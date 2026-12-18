@@ -13,7 +13,7 @@ In current canteen operations, the Single Order flow ([SingleAuthPosPage](file:/
 
 While this restriction was originally introduced to minimize 1:N fingerprint search pools, it introduces significant friction in high-volume canteen queues. Stakeholders have requested to **completely remove department selection from the Single Order flow**, making single-voucher generation a true **tap-and-go** process. 
 
-**Group Orders** ([GroupOrderAuthPos](file:///Users/emmanueldevi/Documents/TechnoSmart/AGC/agc_canteen/lib/views/auth/group_order_auth_pos.dart)), being administrative batch transactions, will **retain mandatory department selection**.
+**Group Orders** ([GroupOrderAuthPos](file:///Users/emmanueldevi/Documents/TechnoSmart/AGC/agc_canteen/lib/views/auth/group_order_auth_pos.dart)) also make department selection **optional**. To keep unscoped scans fast and unambiguous, group-order scans always filter candidates to staff/contractor owners with `allowGroupOrder == true` before running biometric verification.
 
 ---
 
@@ -67,8 +67,8 @@ Running an unscoped 1:N fingerprint search across all enrolled templates carries
 
 | File | Reason |
 |---|---|
-| [lib/views/auth/group_order_auth_pos.dart](file:///Users/emmanueldevi/Documents/TechnoSmart/AGC/agc_canteen/lib/views/auth/group_order_auth_pos.dart) | Group orders remain department-scoped; retains `DepartmentSearchField` and `resolveScanDepartment()`. |
-| [lib/views/auth/scan_department.dart](file:///Users/emmanueldevi/Documents/TechnoSmart/AGC/agc_canteen/lib/views/auth/scan_department.dart) | Shared resolution logic remains in place and tested for Group Orders. |
+| [lib/views/auth/group_order_auth_pos.dart](file:///Users/emmanueldevi/Documents/TechnoSmart/AGC/agc_canteen/lib/views/auth/group_order_auth_pos.dart) | Department is optional; scans always pass `groupOrderOnly: true` so only staff/contractor owners with `allowGroupOrder == true` are candidates. |
+| [lib/views/auth/scan_department.dart](file:///Users/emmanueldevi/Documents/TechnoSmart/AGC/agc_canteen/lib/views/auth/scan_department.dart) | Shared resolution helper: selected department wins, single department auto-resolves, multi-department with no selection is unscoped. |
 | [lib/controllers/auth_controller.dart](file:///Users/emmanueldevi/Documents/TechnoSmart/AGC/agc_canteen/lib/controllers/auth_controller.dart) | Already accepts optional `int? departmentId`. |
 | [lib/services/auth/pos_auth_service.dart](file:///Users/emmanueldevi/Documents/TechnoSmart/AGC/agc_canteen/lib/services/auth/pos_auth_service.dart) | Already accepts optional `int? departmentId`. |
 | [test/unit/views/scan_department_test.dart](file:///Users/emmanueldevi/Documents/TechnoSmart/AGC/agc_canteen/test/unit/views/scan_department_test.dart) | Validates group order department resolution behavior. |
@@ -130,5 +130,5 @@ Running an unscoped 1:N fingerprint search across all enrolled templates carries
 - [ ] **Code Update**: Modify `single_auth_pos.dart` to remove the department dropdown and trigger unscoped authentication.
 - [ ] **Single Order Biometrics**: Verify single fingerprint scan matches correctly and issues voucher.
 - [ ] **Single Order NFC**: Verify single NFC tap matches card and issues voucher without department prompt.
-- [ ] **Group Order Unaffected**: Verify navigating to `/group-order` still enforces department selection and quota checks.
+- [x] **Group Order Department Optional + Eligibility Filter**: Verify `/group-order` runs with or without a department and only matches staff/contractor owners authorized for group orders; quota checks remain enforced.
 - [ ] **Sync Verification**: Verify generated orders sync properly with `/pos/order/create-bulk`.

@@ -108,7 +108,9 @@ class AuthController extends Notifier<AuthState> {
         '[AuthController] Calling posAuth.authenticateWithFingerprint()',
         name: 'POS_AUTH',
       );
-      final result = await posAuth.authenticateWithFingerprint(departmentId: departmentId);
+      final result = await posAuth.authenticateWithFingerprint(
+        departmentId: departmentId,
+      );
       if (sessionId != _authSessionId) return;
 
       appLog(
@@ -179,7 +181,9 @@ class AuthController extends Notifier<AuthState> {
 
     try {
       final posAuth = ref.read(posAuthProvider);
-      final result = await posAuth.authenticateWithNfc(departmentId: departmentId);
+      final result = await posAuth.authenticateWithNfc(
+        departmentId: departmentId,
+      );
       if (sessionId != _authSessionId) return;
 
       if (!result.isAuthenticated) {
@@ -213,7 +217,12 @@ class AuthController extends Notifier<AuthState> {
 
       await _placeNfcVoucherOrder(result);
     } catch (e, st) {
-      appLog('[AuthController] NFC auth exception: $e', name: 'POS_AUTH', error: e, stackTrace: st);
+      appLog(
+        '[AuthController] NFC auth exception: $e',
+        name: 'POS_AUTH',
+        error: e,
+        stackTrace: st,
+      );
       getIt<ActivityLogService>().log(
         type: 'nfc_auth_failure',
         message: 'NFC auth error: $e',
@@ -225,20 +234,28 @@ class AuthController extends Notifier<AuthState> {
   }
 
   /// Authenticates via NFC without placing an order — stops at [AuthStep.authenticated].
-  Future<void> authenticateWithNfcOnly({int? departmentId}) async {
+  Future<void> authenticateWithNfcOnly({
+    int? departmentId,
+    bool groupOrderOnly = false,
+  }) async {
     final sessionId = _authSessionId;
     state = state.copyWith(step: AuthStep.authenticating, error: null);
 
     try {
       final posAuth = ref.read(posAuthProvider);
-      final result = await posAuth.authenticateWithNfc(departmentId: departmentId);
+      final result = await posAuth.authenticateWithNfc(
+        departmentId: departmentId,
+        groupOrderOnly: groupOrderOnly,
+      );
       if (sessionId != _authSessionId) return;
 
       if (!result.isAuthenticated) {
         final reason = result.failureReason;
         final errorMessage = switch (reason) {
           AuthFailureReason.notEnrolled =>
-            'Card not recognized.',
+            groupOrderOnly
+                ? 'Card not recognized for group order. Only staff authorized for group orders can scan here.'
+                : 'Card not recognized.',
           AuthFailureReason.entityNotFound =>
             'Card holder record was not found locally. Please sync staff data.',
           null => 'Authentication failed.',
@@ -257,26 +274,39 @@ class AuthController extends Notifier<AuthState> {
         actorName: result.displayName,
       );
     } catch (e, st) {
-      appLog('[AuthController] NFC auth exception: $e', name: 'POS_AUTH', error: e, stackTrace: st);
+      appLog(
+        '[AuthController] NFC auth exception: $e',
+        name: 'POS_AUTH',
+        error: e,
+        stackTrace: st,
+      );
       state = state.copyWith(step: AuthStep.error, error: e.toString());
     }
   }
 
   /// Authenticates staff without placing an order — stops at [AuthStep.authenticated].
-  Future<void> authenticateOnly({int? departmentId}) async {
+  Future<void> authenticateOnly({
+    int? departmentId,
+    bool groupOrderOnly = false,
+  }) async {
     final sessionId = _authSessionId;
     state = state.copyWith(step: AuthStep.authenticating, error: null);
 
     try {
       final posAuth = ref.read(posAuthProvider);
-      final result = await posAuth.authenticateWithFingerprint(departmentId: departmentId);
+      final result = await posAuth.authenticateWithFingerprint(
+        departmentId: departmentId,
+        groupOrderOnly: groupOrderOnly,
+      );
       if (sessionId != _authSessionId) return;
 
       if (!result.isAuthenticated) {
         final reason = result.failureReason;
         final errorMessage = switch (reason) {
           AuthFailureReason.notEnrolled =>
-            'Fingerprint not recognized.',
+            groupOrderOnly
+                ? 'Fingerprint not recognized for group order. Only staff authorized for group orders can scan here.'
+                : 'Fingerprint not recognized.',
           AuthFailureReason.entityNotFound =>
             'Matched person record was not found locally. Please sync staff data.',
           null => 'Authentication failed.',
@@ -295,7 +325,12 @@ class AuthController extends Notifier<AuthState> {
         actorName: result.displayName,
       );
     } catch (e, st) {
-      appLog('[AuthController] Auth exception: $e', name: 'POS_AUTH', error: e, stackTrace: st);
+      appLog(
+        '[AuthController] Auth exception: $e',
+        name: 'POS_AUTH',
+        error: e,
+        stackTrace: st,
+      );
       state = state.copyWith(step: AuthStep.error, error: e.toString());
     }
   }
@@ -324,8 +359,10 @@ class AuthController extends Notifier<AuthState> {
     } catch (e) {
       // If the function-mode state cannot be read, fall back to the general
       // flow rather than blocking an order that has nothing to do with events.
-      appLog('[FunctionOrder] mode read failed ($e) — using general flow.',
-          name: 'FUNCTION_ORDER');
+      appLog(
+        '[FunctionOrder] mode read failed ($e) — using general flow.',
+        name: 'FUNCTION_ORDER',
+      );
       return false;
     }
 
@@ -344,14 +381,18 @@ class AuthController extends Notifier<AuthState> {
     final posDevice = await _loadRegisteredPosDevice(db);
 
     if (posDevice == null) {
-      state = state.copyWith(step: AuthStep.error, error: _posNotRegisteredError);
+      state = state.copyWith(
+        step: AuthStep.error,
+        error: _posNotRegisteredError,
+      );
       return true;
     }
 
     if (staff.entityType == null || staff.entityId == null) {
       state = state.copyWith(
         step: AuthStep.error,
-        error: 'This identity is not linked to a person and cannot take a function voucher.',
+        error:
+            'This identity is not linked to a person and cannot take a function voucher.',
       );
       return true;
     }
@@ -449,9 +490,14 @@ class AuthController extends Notifier<AuthState> {
       if (staff.entityType != null && staff.entityType!.isStaffType) {
         final staffData = await db.getStaff(staff.entityId!);
         if (staffData != null && staffData.shiftId != null) {
-          final allowedMealTypeIds = await db.getShiftMealTypeIds(staffData.shiftId!);
-          if (allowedMealTypeIds.isNotEmpty && !allowedMealTypeIds.contains(mealTypeId)) {
-            final shiftName = (await db.getShift(staffData.shiftId!))?.name ?? 'assigned shift';
+          final allowedMealTypeIds = await db.getShiftMealTypeIds(
+            staffData.shiftId!,
+          );
+          if (allowedMealTypeIds.isNotEmpty &&
+              !allowedMealTypeIds.contains(mealTypeId)) {
+            final shiftName =
+                (await db.getShift(staffData.shiftId!))?.name ??
+                'assigned shift';
             state = state.copyWith(
               step: AuthStep.error,
               error: 'This meal is not allowed for your $shiftName shift.',
@@ -464,10 +510,9 @@ class AuthController extends Notifier<AuthState> {
       // Quota gate: blocks when synced data shows the pool is exhausted.
       // Offline/stale data allows the order through for server reconciliation.
       if (staff.entityType != null && staff.entityId != null) {
-        final decision = await QuotaGateService(db: db).checkCanOrder(
-          type: staff.entityType!,
-          personId: staff.entityId!,
-        );
+        final decision = await QuotaGateService(
+          db: db,
+        ).checkCanOrder(type: staff.entityType!, personId: staff.entityId!);
         if (!decision.allowed) {
           state = state.copyWith(step: AuthStep.error, error: decision.reason);
           return;
@@ -507,7 +552,7 @@ class AuthController extends Notifier<AuthState> {
           employeeType: Value(staff.entityType!.name),
           createdAt: Value(nowIso),
           updatedAt: Value(nowIso),
-          syncStatus: const Value(0),        
+          syncStatus: const Value(0),
           syncUpdatedAt: const Value.absent(),
         ),
       );
@@ -631,9 +676,14 @@ class AuthController extends Notifier<AuthState> {
       if (staff.entityType != null && staff.entityType!.isStaffType) {
         final staffData = await db.getStaff(staff.entityId!);
         if (staffData != null && staffData.shiftId != null) {
-          final allowedMealTypeIds = await db.getShiftMealTypeIds(staffData.shiftId!);
-          if (allowedMealTypeIds.isNotEmpty && !allowedMealTypeIds.contains(mealTypeId)) {
-            final shiftName = (await db.getShift(staffData.shiftId!))?.name ?? 'assigned shift';
+          final allowedMealTypeIds = await db.getShiftMealTypeIds(
+            staffData.shiftId!,
+          );
+          if (allowedMealTypeIds.isNotEmpty &&
+              !allowedMealTypeIds.contains(mealTypeId)) {
+            final shiftName =
+                (await db.getShift(staffData.shiftId!))?.name ??
+                'assigned shift';
             state = state.copyWith(
               step: AuthStep.error,
               error: 'This meal is not allowed for your $shiftName shift.',
@@ -646,10 +696,9 @@ class AuthController extends Notifier<AuthState> {
       // Quota gate: blocks when synced data shows the pool is exhausted.
       // Offline/stale data allows the order through for server reconciliation.
       if (staff.entityType != null && staff.entityId != null) {
-        final decision = await QuotaGateService(db: db).checkCanOrder(
-          type: staff.entityType!,
-          personId: staff.entityId!,
-        );
+        final decision = await QuotaGateService(
+          db: db,
+        ).checkCanOrder(type: staff.entityType!, personId: staff.entityId!);
         if (!decision.allowed) {
           state = state.copyWith(step: AuthStep.error, error: decision.reason);
           return;
@@ -731,7 +780,12 @@ class AuthController extends Notifier<AuthState> {
         orderTime: timeLabel,
       );
     } catch (e, st) {
-      appLog('[AuthController] Place NFC voucher order FAILED: $e', name: 'POS_AUTH', error: e, stackTrace: st);
+      appLog(
+        '[AuthController] Place NFC voucher order FAILED: $e',
+        name: 'POS_AUTH',
+        error: e,
+        stackTrace: st,
+      );
       state = state.copyWith(
         step: AuthStep.error,
         error: 'Failed to print voucher: $e',
@@ -785,14 +839,15 @@ class AuthController extends Notifier<AuthState> {
   void reset() {
     if (state.staff != null) {
       final staff = state.staff!;
-      unawaited( getIt<ActivityLogService>().log(
-        type: 'staff_sign_out',
-        message: 'Session reset: ${staff.displayName}',
-        actorType: staff.entityType?.entityName ?? 'Staff',
-        actorId: staff.entityId,
-        actorName: staff.displayName,
-      ));
-     
+      unawaited(
+        getIt<ActivityLogService>().log(
+          type: 'staff_sign_out',
+          message: 'Session reset: ${staff.displayName}',
+          actorType: staff.entityType?.entityName ?? 'Staff',
+          actorId: staff.entityId,
+          actorName: staff.displayName,
+        ),
+      );
     }
     state = const AuthState();
   }

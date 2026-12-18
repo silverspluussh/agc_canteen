@@ -33,7 +33,9 @@ MethodChannel round-trips per scan — multi-second latency.
 
 ## Decisions (locked)
 
-- Department selection is **mandatory** for every scan (single and group).
+- Department selection is **optional** for every scan (single and group);
+  group-order scans always filter to owners with `allowGroupOrder == true`
+  (staff-type or contractor), which bounds the unscoped pool.
 - `contractor` / `visitor` / `dependent` are scoped like everyone else, resolved
   from their parent entity — **without changing enrollment**.
 - No backfill of existing rows.
@@ -57,13 +59,13 @@ MethodChannel round-trips per scan — multi-second latency.
 **Objective:** a scan cannot start without a resolved department.
 
 **Deliverables**
-- Single-order scan (fingerprint + NFC) requires a department; group order
-  already enforces this.
-- If >1 department exists and none is selected: disable scan buttons and prompt
-  for selection.
-- `authenticate(departmentId:)` / `readCard(departmentId:)` never receive null
-  from the UI.
-- A single-department terminal auto-resolves, so the operator never has to pick.
+- Scan department selection is optional; an unscoped scan is allowed when
+  nothing is selected on a multi-department terminal.
+- A selected department wins; a single-department terminal auto-resolves, so
+  the operator never has to pick.
+- Group-order scans pass `groupOrderOnly: true`; the fingerprint template cache
+  filters to staff/contractor owners with `allowGroupOrder == true` before the
+  native batch verify, and NFC cards apply the same eligibility check.
 
 **Files**
 - `lib/views/auth/single_auth_pos.dart` (resolution + gated buttons + prompt).

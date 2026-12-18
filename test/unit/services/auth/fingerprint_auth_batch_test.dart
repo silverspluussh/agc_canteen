@@ -42,8 +42,9 @@ void main() {
   test('a batch match at or above the threshold is returned', () async {
     await seedStaff(db, id: 1, departmentId: 10);
     await seedBioData(db, id: 100, staffId: 1);
-    when(() => fingerprint.verifyBatch(any()))
-        .thenAnswer((_) async => const FingerprintMatch(index: 0, score: 90));
+    when(
+      () => fingerprint.verifyBatch(any()),
+    ).thenAnswer((_) async => const FingerprintMatch(index: 0, score: 90));
 
     final match = await build().authenticate(departmentId: 10);
 
@@ -54,8 +55,9 @@ void main() {
   test('a batch score below the threshold is rejected', () async {
     await seedStaff(db, id: 1, departmentId: 10);
     await seedBioData(db, id: 100, staffId: 1);
-    when(() => fingerprint.verifyBatch(any()))
-        .thenAnswer((_) async => const FingerprintMatch(index: 0, score: 70));
+    when(
+      () => fingerprint.verifyBatch(any()),
+    ).thenAnswer((_) async => const FingerprintMatch(index: 0, score: 70));
 
     expect(await build().authenticate(departmentId: 10), isNull);
   });
@@ -63,8 +65,9 @@ void main() {
   test('an out-of-range index is ignored', () async {
     await seedStaff(db, id: 1, departmentId: 10);
     await seedBioData(db, id: 100, staffId: 1);
-    when(() => fingerprint.verifyBatch(any()))
-        .thenAnswer((_) async => const FingerprintMatch(index: 5, score: 99));
+    when(
+      () => fingerprint.verifyBatch(any()),
+    ).thenAnswer((_) async => const FingerprintMatch(index: 5, score: 99));
 
     expect(await build().authenticate(departmentId: 10), isNull);
   });
@@ -90,8 +93,9 @@ void main() {
     });
     await seedStaff(db, id: 1, departmentId: 10);
     await seedBioData(db, id: 100, staffId: 1);
-    when(() => fingerprint.verifyBatch(any()))
-        .thenAnswer((_) async => const FingerprintMatch(index: 0, score: 85));
+    when(
+      () => fingerprint.verifyBatch(any()),
+    ).thenAnswer((_) async => const FingerprintMatch(index: 0, score: 85));
 
     expect(await build().authenticate(departmentId: 10), isNull);
   });
@@ -102,9 +106,51 @@ void main() {
     });
     await seedStaff(db, id: 1, departmentId: 10);
     await seedBioData(db, id: 100, staffId: 1);
-    when(() => fingerprint.verifyBatch(any()))
-        .thenAnswer((_) async => const FingerprintMatch(index: 0, score: 75));
+    when(
+      () => fingerprint.verifyBatch(any()),
+    ).thenAnswer((_) async => const FingerprintMatch(index: 0, score: 75));
 
     expect((await build().authenticate(departmentId: 10))?.id, 100);
+  });
+
+  group('groupOrderOnly', () {
+    test('only eligible templates reach verifyBatch', () async {
+      await seedStaff(db, id: 1, departmentId: 10, allowGroupOrder: false);
+      await seedStaff(db, id: 2, departmentId: 10, allowGroupOrder: true);
+      await seedBioData(db, id: 100, staffId: 1);
+      await seedBioData(db, id: 101, staffId: 2);
+      when(
+        () => fingerprint.verifyBatch(any()),
+      ).thenAnswer((_) async => const FingerprintMatch(index: 0, score: 90));
+
+      final match = await build().authenticate(groupOrderOnly: true);
+
+      expect(match?.id, 101);
+      final captured =
+          verify(() => fingerprint.verifyBatch(captureAny())).captured.single
+              as List<String>;
+      expect(captured, hasLength(1));
+    });
+
+    test('never calls verifyBatch when no templates are eligible', () async {
+      await seedStaff(db, id: 1, departmentId: 10, allowGroupOrder: false);
+      await seedBioData(db, id: 100, staffId: 1);
+
+      expect(await build().authenticate(groupOrderOnly: true), isNull);
+      verifyNever(() => fingerprint.verifyBatch(any()));
+    });
+
+    test('applies eligibility within a selected department', () async {
+      await seedStaff(db, id: 1, departmentId: 10, allowGroupOrder: false);
+      await seedStaff(db, id: 2, departmentId: 20, allowGroupOrder: true);
+      await seedBioData(db, id: 100, staffId: 1);
+      await seedBioData(db, id: 101, staffId: 2);
+
+      expect(
+        await build().authenticate(departmentId: 10, groupOrderOnly: true),
+        isNull,
+      );
+      verifyNever(() => fingerprint.verifyBatch(any()));
+    });
   });
 }

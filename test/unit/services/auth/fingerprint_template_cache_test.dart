@@ -69,6 +69,79 @@ void main() {
 
     // ...until the cache is invalidated (as enrollment and sync do).
     cache.invalidate();
-    expect((await cache.forDepartment(10)).map((e) => e.id).toSet(), {100, 101});
+    expect((await cache.forDepartment(10)).map((e) => e.id).toSet(), {
+      100,
+      101,
+    });
+  });
+
+  group('forGroupOrder', () {
+    test(
+      'includes only staff and contractor owners with allowGroupOrder',
+      () async {
+        await seedStaff(db, id: 1, departmentId: 10, allowGroupOrder: true);
+        await seedStaff(db, id: 2, departmentId: 10, allowGroupOrder: false);
+        await seedContractorStaff(
+          db,
+          id: 3,
+          departmentId: 20,
+          allowGroupOrder: true,
+        );
+        await seedContractorStaff(
+          db,
+          id: 4,
+          departmentId: 20,
+          allowGroupOrder: false,
+        );
+        await seedBioData(db, id: 100, staffId: 1);
+        await seedBioData(db, id: 101, staffId: 2);
+        await seedBioData(db, id: 102, contractorStaffId: 3);
+        await seedBioData(db, id: 103, contractorStaffId: 4);
+
+        final eligible = await cache.forGroupOrder();
+
+        expect(eligible.map((e) => e.id).toSet(), {100, 102});
+      },
+    );
+
+    test(
+      'excludes dependents and visitors even when their parent is allowed',
+      () async {
+        await seedStaff(db, id: 1, departmentId: 10, allowGroupOrder: true);
+        await seedDependent(db, id: 2, staffId: 1);
+        await seedVisitor(db, id: 3, departmentId: 10);
+        await seedBioData(db, id: 100, staffId: 1);
+        await seedBioData(db, id: 101, dependentId: 2);
+        await seedBioData(db, id: 102, visitorId: 3);
+
+        final eligible = await cache.forGroupOrder();
+
+        expect(eligible.map((e) => e.id).toSet(), {100});
+      },
+    );
+
+    test('intersects eligibility with the selected department', () async {
+      await seedStaff(db, id: 1, departmentId: 10, allowGroupOrder: true);
+      await seedStaff(db, id: 2, departmentId: 20, allowGroupOrder: true);
+      await seedBioData(db, id: 100, staffId: 1);
+      await seedBioData(db, id: 101, staffId: 2);
+
+      expect((await cache.forGroupOrder(departmentId: 10)).map((e) => e.id), [
+        100,
+      ]);
+      expect((await cache.forGroupOrder(departmentId: 20)).map((e) => e.id), [
+        101,
+      ]);
+    });
+
+    test(
+      'includes eligible owners with no department in the unscoped set',
+      () async {
+        await seedStaff(db, id: 1, allowGroupOrder: true);
+        await seedBioData(db, id: 100, staffId: 1);
+
+        expect((await cache.forGroupOrder()).map((e) => e.id), [100]);
+      },
+    );
   });
 }

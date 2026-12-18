@@ -80,12 +80,18 @@ class PosAuthService {
 
   Future<bool> get isFingerprintAvailable => _fingerprintAuth.isAvailable;
 
-  Future<AuthResult> authenticateWithFingerprint({int? departmentId}) async {
+  Future<AuthResult> authenticateWithFingerprint({
+    int? departmentId,
+    bool groupOrderOnly = false,
+  }) async {
     appLog(
-      '[PosAuthService] authenticateWithFingerprint(departmentId=$departmentId) — calling fingerprintAuth.authenticate()',
+      '[PosAuthService] authenticateWithFingerprint(departmentId=$departmentId, groupOrderOnly=$groupOrderOnly) — calling fingerprintAuth.authenticate()',
       name: 'POS_AUTH',
     );
-    final match = await _fingerprintAuth.authenticate(departmentId: departmentId);
+    final match = await _fingerprintAuth.authenticate(
+      departmentId: departmentId,
+      groupOrderOnly: groupOrderOnly,
+    );
     appLog(
       '[PosAuthService] fingerprintAuth.authenticate() returned: match=$match',
       name: 'POS_AUTH',
@@ -99,19 +105,32 @@ class PosAuthService {
     return _resolveEntityFromBio(match);
   }
 
-  Future<AuthResult> authenticateWithNfc({int? departmentId}) async {
-    appLog('[PosAuthService] authenticateWithNfc(departmentId=$departmentId) — reading NFC card', name: 'POS_AUTH');
-    final card = await _nfcAuth.readCard(departmentId: departmentId);
+  Future<AuthResult> authenticateWithNfc({
+    int? departmentId,
+    bool groupOrderOnly = false,
+  }) async {
+    appLog(
+      '[PosAuthService] authenticateWithNfc(departmentId=$departmentId, groupOrderOnly=$groupOrderOnly) — reading NFC card',
+      name: 'POS_AUTH',
+    );
+    final card = await _nfcAuth.readCard(
+      departmentId: departmentId,
+      groupOrderOnly: groupOrderOnly,
+    );
 
     if (card == null) {
-      return const AuthResult.failed(failureReason: AuthFailureReason.notEnrolled);
+      return const AuthResult.failed(
+        failureReason: AuthFailureReason.notEnrolled,
+      );
     }
 
     final assignedToId = card.assignedToId;
     final assignedToType = card.assignedToType;
 
     if (assignedToId == null || assignedToType == null) {
-      return const AuthResult.failed(failureReason: AuthFailureReason.notEnrolled);
+      return const AuthResult.failed(
+        failureReason: AuthFailureReason.notEnrolled,
+      );
     }
 
     final hintedType = EmployeeType.tryParse(assignedToType);
@@ -128,7 +147,10 @@ class PosAuthService {
       return _resolveStaff(match.staffId!, fallbackName: match.personnelName);
     }
     if (match.dependentId != null) {
-      return _resolveDependent(match.dependentId!, fallbackName: match.personnelName);
+      return _resolveDependent(
+        match.dependentId!,
+        fallbackName: match.personnelName,
+      );
     }
     if (match.contractorStaffId != null) {
       return _resolveContractorStaff(
@@ -137,14 +159,19 @@ class PosAuthService {
       );
     }
     if (match.visitorId != null) {
-      return _resolveVisitor(match.visitorId!, fallbackName: match.personnelName);
+      return _resolveVisitor(
+        match.visitorId!,
+        fallbackName: match.personnelName,
+      );
     }
 
     appLog(
       '[PosAuthService] Bio match has no entity FK (id=${match.id})',
       name: 'POS_AUTH',
     );
-    return const AuthResult.failed(failureReason: AuthFailureReason.entityNotFound);
+    return const AuthResult.failed(
+      failureReason: AuthFailureReason.entityNotFound,
+    );
   }
 
   Future<AuthResult> _resolveEntityByIdAndType({
@@ -154,13 +181,20 @@ class PosAuthService {
   }) async {
     if (hintedType == null) {
       // Try staff first, then other entity tables.
-      final staffResult = await _resolveStaff(entityId, fallbackName: fallbackName);
+      final staffResult = await _resolveStaff(
+        entityId,
+        fallbackName: fallbackName,
+      );
       if (staffResult.isAuthenticated) return staffResult;
-      final dependentResult =
-          await _resolveDependent(entityId, fallbackName: fallbackName);
+      final dependentResult = await _resolveDependent(
+        entityId,
+        fallbackName: fallbackName,
+      );
       if (dependentResult.isAuthenticated) return dependentResult;
-      final contractorResult =
-          await _resolveContractorStaff(entityId, fallbackName: fallbackName);
+      final contractorResult = await _resolveContractorStaff(
+        entityId,
+        fallbackName: fallbackName,
+      );
       if (contractorResult.isAuthenticated) return contractorResult;
       return _resolveVisitor(entityId, fallbackName: fallbackName);
     }
@@ -169,12 +203,18 @@ class PosAuthService {
       return _resolveStaff(entityId, fallbackName: fallbackName);
     }
     return switch (hintedType) {
-      EmployeeType.dependent =>
-        _resolveDependent(entityId, fallbackName: fallbackName),
-      EmployeeType.contractor =>
-        _resolveContractorStaff(entityId, fallbackName: fallbackName),
-      EmployeeType.visitor =>
-        _resolveVisitor(entityId, fallbackName: fallbackName),
+      EmployeeType.dependent => _resolveDependent(
+        entityId,
+        fallbackName: fallbackName,
+      ),
+      EmployeeType.contractor => _resolveContractorStaff(
+        entityId,
+        fallbackName: fallbackName,
+      ),
+      EmployeeType.visitor => _resolveVisitor(
+        entityId,
+        fallbackName: fallbackName,
+      ),
       _ => _resolveStaff(entityId, fallbackName: fallbackName),
     };
   }
@@ -187,7 +227,9 @@ class PosAuthService {
         '[PosAuthService] Staff not found for id=$staffId',
         name: 'POS_AUTH',
       );
-      return const AuthResult.failed(failureReason: AuthFailureReason.entityNotFound);
+      return const AuthResult.failed(
+        failureReason: AuthFailureReason.entityNotFound,
+      );
     }
 
     final entityType =
@@ -195,10 +237,14 @@ class PosAuthService {
     final displayName = '${staff.firstName} ${staff.lastName}'.trim();
     final name = displayName.isNotEmpty
         ? displayName
-        : (fallbackName?.trim().isNotEmpty == true ? fallbackName!.trim() : null);
+        : (fallbackName?.trim().isNotEmpty == true
+              ? fallbackName!.trim()
+              : null);
 
     if (name == null || name.isEmpty) {
-      return const AuthResult.failed(failureReason: AuthFailureReason.entityNotFound);
+      return const AuthResult.failed(
+        failureReason: AuthFailureReason.entityNotFound,
+      );
     }
 
     appLog(
@@ -226,14 +272,20 @@ class PosAuthService {
         '[PosAuthService] Dependent not found for id=$dependentId',
         name: 'POS_AUTH',
       );
-      return const AuthResult.failed(failureReason: AuthFailureReason.entityNotFound);
+      return const AuthResult.failed(
+        failureReason: AuthFailureReason.entityNotFound,
+      );
     }
 
     final name = dependent.fullname.trim().isNotEmpty
         ? dependent.fullname.trim()
-        : (fallbackName?.trim().isNotEmpty == true ? fallbackName!.trim() : null);
+        : (fallbackName?.trim().isNotEmpty == true
+              ? fallbackName!.trim()
+              : null);
     if (name == null || name.isEmpty) {
-      return const AuthResult.failed(failureReason: AuthFailureReason.entityNotFound);
+      return const AuthResult.failed(
+        failureReason: AuthFailureReason.entityNotFound,
+      );
     }
 
     return AuthResult.authenticated(
@@ -255,14 +307,20 @@ class PosAuthService {
         '[PosAuthService] Contractor staff not found for id=$contractorStaffId',
         name: 'POS_AUTH',
       );
-      return const AuthResult.failed(failureReason: AuthFailureReason.entityNotFound);
+      return const AuthResult.failed(
+        failureReason: AuthFailureReason.entityNotFound,
+      );
     }
 
     final name = contractor.name.trim().isNotEmpty
         ? contractor.name.trim()
-        : (fallbackName?.trim().isNotEmpty == true ? fallbackName!.trim() : null);
+        : (fallbackName?.trim().isNotEmpty == true
+              ? fallbackName!.trim()
+              : null);
     if (name == null || name.isEmpty) {
-      return const AuthResult.failed(failureReason: AuthFailureReason.entityNotFound);
+      return const AuthResult.failed(
+        failureReason: AuthFailureReason.entityNotFound,
+      );
     }
 
     return AuthResult.authenticated(
@@ -284,14 +342,20 @@ class PosAuthService {
         '[PosAuthService] Visitor not found for id=$visitorId',
         name: 'POS_AUTH',
       );
-      return const AuthResult.failed(failureReason: AuthFailureReason.entityNotFound);
+      return const AuthResult.failed(
+        failureReason: AuthFailureReason.entityNotFound,
+      );
     }
 
     final name = visitor.name.trim().isNotEmpty
         ? visitor.name.trim()
-        : (fallbackName?.trim().isNotEmpty == true ? fallbackName!.trim() : null);
+        : (fallbackName?.trim().isNotEmpty == true
+              ? fallbackName!.trim()
+              : null);
     if (name == null || name.isEmpty) {
-      return const AuthResult.failed(failureReason: AuthFailureReason.entityNotFound);
+      return const AuthResult.failed(
+        failureReason: AuthFailureReason.entityNotFound,
+      );
     }
 
     return AuthResult.authenticated(

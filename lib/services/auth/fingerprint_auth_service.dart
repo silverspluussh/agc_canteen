@@ -33,10 +33,10 @@ class FingerprintAuthService {
     required PosFingerprintService fingerprint,
     FingerprintTemplateCache? templateCache,
     Logger? logger,
-  })  : _db = db,
-        _fingerprint = fingerprint,
-        _templateCache = templateCache ?? FingerprintTemplateCache(db: db),
-        _logger = logger ?? createAppLogger();
+  }) : _db = db,
+       _fingerprint = fingerprint,
+       _templateCache = templateCache ?? FingerprintTemplateCache(db: db),
+       _logger = logger ?? createAppLogger();
 
   /// The configured match threshold, falling back to the default when unset or
   /// out of range.
@@ -63,25 +63,37 @@ class FingerprintAuthService {
         return true;
       }
     } catch (_) {}
-    appLog('[FingerprintAuth] Initializing fingerprint device...',
-        name: 'POS_AUTH');
+    appLog(
+      '[FingerprintAuth] Initializing fingerprint device...',
+      name: 'POS_AUTH',
+    );
     const maxRetries = 4;
     for (var attempt = 1; attempt <= maxRetries; attempt++) {
       try {
         final ok = await _fingerprint.init();
         if (ok) {
-          appLog('[FingerprintAuth] Fingerprint device initialized successfully (attempt $attempt)',
-              name: 'POS_AUTH');
+          appLog(
+            '[FingerprintAuth] Fingerprint device initialized successfully (attempt $attempt)',
+            name: 'POS_AUTH',
+          );
           _initialized = true;
           return true;
         }
-        appLog('[FingerprintAuth] Fingerprint device init returned false (attempt $attempt/$maxRetries)',
-            name: 'POS_AUTH');
+        appLog(
+          '[FingerprintAuth] Fingerprint device init returned false (attempt $attempt/$maxRetries)',
+          name: 'POS_AUTH',
+        );
       } on PlatformException catch (e) {
-        appLog('[FingerprintAuth] Fingerprint device init error (attempt $attempt/$maxRetries): ${e.code} — ${e.message}',
-            name: 'POS_AUTH');
-        if (e.code == 'FINGER_INIT_ERROR' || (e.message?.contains('already in progress') ?? false)) {
-          appLog('[FingerprintAuth] SDK init in progress, waiting...', name: 'POS_AUTH');
+        appLog(
+          '[FingerprintAuth] Fingerprint device init error (attempt $attempt/$maxRetries): ${e.code} — ${e.message}',
+          name: 'POS_AUTH',
+        );
+        if (e.code == 'FINGER_INIT_ERROR' ||
+            (e.message?.contains('already in progress') ?? false)) {
+          appLog(
+            '[FingerprintAuth] SDK init in progress, waiting...',
+            name: 'POS_AUTH',
+          );
           await Future.delayed(const Duration(seconds: 5));
           continue;
         }
@@ -91,7 +103,9 @@ class FingerprintAuthService {
         await Future.delayed(Duration(seconds: 1 << attempt));
       }
     }
-    throw Exception('Fingerprint device initialization failed after $maxRetries attempts');
+    throw Exception(
+      'Fingerprint device initialization failed after $maxRetries attempts',
+    );
   }
 
   Future<bool> get isAvailable => _fingerprint.isAvailable();
@@ -99,13 +113,22 @@ class FingerprintAuthService {
   /// Cancels an in-progress fingerprint capture.
   Future<void> cancel() => _fingerprint.cancel();
 
-  
-  Future<bool> hasFingerType(int entityId, Finger finger, {EmployeeType entityType = EmployeeType.permanent}) async {
-    final fingerprints = await _getActiveBioData(entityId, entityType: entityType);
+  Future<bool> hasFingerType(
+    int entityId,
+    Finger finger, {
+    EmployeeType entityType = EmployeeType.permanent,
+  }) async {
+    final fingerprints = await _getActiveBioData(
+      entityId,
+      entityType: entityType,
+    );
     return fingerprints.any((f) => f.finger == finger.name);
   }
 
-  Future<List<BioDataEntry>> _getActiveBioData(int entityId, {required EmployeeType entityType}) async {
+  Future<List<BioDataEntry>> _getActiveBioData(
+    int entityId, {
+    required EmployeeType entityType,
+  }) async {
     if (entityType.isStaffType) {
       return _db.getActiveBioDataByStaff(entityId);
     }
@@ -121,7 +144,11 @@ class FingerprintAuthService {
     }
   }
 
-  Future<int?> enroll(int entityId, Finger finger, {EmployeeType entityType = EmployeeType.permanent}) async {
+  Future<int?> enroll(
+    int entityId,
+    Finger finger, {
+    EmployeeType entityType = EmployeeType.permanent,
+  }) async {
     final result = await _fingerprint.capture();
     if (result == null || !result.success || result.templateBase64 == null) {
       _logger.w('Fingerprint enrollment capture failed');
@@ -130,7 +157,7 @@ class FingerprintAuthService {
 
     final fingerprintId = await _db.nextLocalId('bio_data_entries');
     final now = DateTime.now().toIso8601String();
-    final base64data = result.templateBase64??"";
+    final base64data = result.templateBase64 ?? "";
 
     // Look up department info for staff-type entities
     int? departmentId;
@@ -140,7 +167,9 @@ class FingerprintAuthService {
       final staff = await _db.getStaff(entityId);
       if (staff != null) {
         departmentId = staff.departmentId;
-        final dep = departmentId != null ? await _db.getDepartment(departmentId) : null;
+        final dep = departmentId != null
+            ? await _db.getDepartment(departmentId)
+            : null;
         departmentName = dep?.name;
         personnelName = '${staff.firstName} ${staff.lastName}';
       }
@@ -171,9 +200,13 @@ class FingerprintAuthService {
       case EmployeeType.shortTermContractor:
         await _db.insertBioData(companion.copyWith(staffId: Value(entityId)));
       case EmployeeType.dependent:
-        await _db.insertBioData(companion.copyWith(dependentId: Value(entityId)));
+        await _db.insertBioData(
+          companion.copyWith(dependentId: Value(entityId)),
+        );
       case EmployeeType.contractor:
-        await _db.insertBioData(companion.copyWith(contractorStaffId: Value(entityId)));
+        await _db.insertBioData(
+          companion.copyWith(contractorStaffId: Value(entityId)),
+        );
       case EmployeeType.visitor:
         await _db.insertBioData(companion.copyWith(visitorId: Value(entityId)));
     }
@@ -183,7 +216,9 @@ class FingerprintAuthService {
 
     unawaited(getIt<LocalToRemoteSyncService>().syncBioData());
 
-    _logger.i('Fingerprint enrolled: id=$fingerprintId entityId=$entityId type=${entityType.name}');
+    _logger.i(
+      'Fingerprint enrolled: id=$fingerprintId entityId=$entityId type=${entityType.name}',
+    );
     getIt<ActivityLogService>().log(
       type: 'fingerprint_enrolled',
       message: 'Fingerprint enrolled for ${entityType.name}: $entityId',
@@ -195,37 +230,52 @@ class FingerprintAuthService {
     return fingerprintId;
   }
 
-  Future<BioDataEntry?> authenticate({int? departmentId}) async {
+  Future<BioDataEntry?> authenticate({
+    int? departmentId,
+    bool groupOrderOnly = false,
+  }) async {
     await _fingerprint.cancel();
-    appLog('[FingerprintAuth] Starting fingerprint capture via hardware...',
-        name: 'POS_AUTH');
+    appLog(
+      '[FingerprintAuth] Starting fingerprint capture via hardware...',
+      name: 'POS_AUTH',
+    );
     final result = await _fingerprint.capture();
     if (result == null || !result.success || result.templateBase64 == null) {
-      appLog('[FingerprintAuth] Capture FAILED: '
-          'result=${result != null ? "success=${result.success}, template=${result.templateBase64 != null}" : "null"}',
-          name: 'POS_AUTH');
+      appLog(
+        '[FingerprintAuth] Capture FAILED: '
+        'result=${result != null ? "success=${result.success}, template=${result.templateBase64 != null}" : "null"}',
+        name: 'POS_AUTH',
+      );
       _logger.w('Fingerprint authentication capture failed');
       return null;
     }
 
-    appLog('[FingerprintAuth] Capture SUCCESS — templateBase64 length=${result.templateBase64!.length}',
-        name: 'POS_AUTH');
+    appLog(
+      '[FingerprintAuth] Capture SUCCESS — templateBase64 length=${result.templateBase64!.length}',
+      name: 'POS_AUTH',
+    );
 
     // Scope is resolved through the owner's parent record (staff/contractor/
     // visitor/dependent), not the stored bio-data department — the latter is
     // only populated for staff-type enrolments, so contractor/visitor/dependent
     // templates would be invisible to a department-scoped scan otherwise. The
     // snapshot is cached in memory so a tap never re-reads the table.
-    final rows = departmentId == null
+    final rows = groupOrderOnly
+        ? await _templateCache.forGroupOrder(departmentId: departmentId)
+        : departmentId == null
         ? await _templateCache.all()
         : await _templateCache.forDepartment(departmentId);
 
-    appLog('[FingerprintAuth] Got ${rows.length} active fingerprint(s) from DB',
-        name: 'POS_AUTH');
+    appLog(
+      '[FingerprintAuth] Got ${rows.length} active fingerprint(s) from DB',
+      name: 'POS_AUTH',
+    );
 
     if (rows.isEmpty) {
-      appLog('[FingerprintAuth] No fingerprints stored in local DB — no match possible',
-          name: 'POS_AUTH');
+      appLog(
+        '[FingerprintAuth] No fingerprints stored in local DB — no match possible',
+        name: 'POS_AUTH',
+      );
       _logger.w('No fingerprints stored locally');
       return null;
     }
@@ -234,9 +284,9 @@ class FingerprintAuthService {
     // set; only the best index + score cross the channel.
     final threshold = await _resolveMatchThreshold();
     final stopwatch = Stopwatch()..start();
-    final match = await _fingerprint.verifyBatch(
-      [for (final entry in rows) entry.dataBase64],
-    );
+    final match = await _fingerprint.verifyBatch([
+      for (final entry in rows) entry.dataBase64,
+    ]);
     stopwatch.stop();
     appLog(
       '[FingerprintAuth] Batch verified ${rows.length} template(s) in '
@@ -252,23 +302,34 @@ class FingerprintAuthService {
       final bestId = rows[match.index].id;
       final bestMatch = await _db.getBioData(bestId);
       if (bestMatch != null) {
-        appLog('[FingerprintAuth] MATCH FOUND: staffId=${bestMatch.staffId}, score=$bestScore (threshold=$threshold)',
-            name: 'POS_AUTH');
+        appLog(
+          '[FingerprintAuth] MATCH FOUND: staffId=${bestMatch.staffId}, score=$bestScore (threshold=$threshold)',
+          name: 'POS_AUTH',
+        );
         _logger.i(
-            'Fingerprint matched: staffId=${bestMatch.staffId} score=$bestScore');
+          'Fingerprint matched: staffId=${bestMatch.staffId} score=$bestScore',
+        );
         return bestMatch;
       }
     }
 
-    appLog('[FingerprintAuth] NO MATCH: bestScore=$bestScore (threshold=$threshold)',
-        name: 'POS_AUTH');
+    appLog(
+      '[FingerprintAuth] NO MATCH: bestScore=$bestScore (threshold=$threshold)',
+      name: 'POS_AUTH',
+    );
     _logger.w('No fingerprint match. Best score: $bestScore');
     return null;
   }
 
   /// Get all stored template IDs for a staff member.
-  Future<List<int>> getFingerprintsForEntity(int entityId, {EmployeeType entityType = EmployeeType.permanent}) async {
-    final fingerprints = await _getActiveBioData(entityId, entityType: entityType);
+  Future<List<int>> getFingerprintsForEntity(
+    int entityId, {
+    EmployeeType entityType = EmployeeType.permanent,
+  }) async {
+    final fingerprints = await _getActiveBioData(
+      entityId,
+      entityType: entityType,
+    );
     return fingerprints.map((t) => t.id).toList();
   }
 

@@ -18,6 +18,7 @@ Future<int> seedStaff(
   String employeeType = 'permanent',
   int? shiftId,
   int? departmentId,
+  bool? allowGroupOrder,
   int manualDailyQuota = 0,
   int manualMonthlyQuota = 0,
   String? quotaPeriodStart,
@@ -32,6 +33,7 @@ Future<int> seedStaff(
       employeeType: employeeType,
       shiftId: Value.absentIfNull(shiftId),
       departmentId: Value.absentIfNull(departmentId),
+      allowGroupOrder: Value.absentIfNull(allowGroupOrder),
       manualDailyQuota: Value(manualDailyQuota),
       manualMonthlyQuota: Value(manualMonthlyQuota),
       quotaPeriodStart: Value.absentIfNull(quotaPeriodStart),
@@ -65,6 +67,7 @@ Future<int> seedContractorStaff(
   int id = 1,
   String name = 'Contract Worker',
   int? departmentId,
+  bool? allowGroupOrder,
 }) async {
   await db.insertContractorStaff(
     ContractorStaffTableCompanion.insert(
@@ -73,6 +76,7 @@ Future<int> seedContractorStaff(
       startDate: '2024-01-01',
       endDate: '2024-12-31',
       departmentId: Value.absentIfNull(departmentId),
+      allowGroupOrder: Value.absentIfNull(allowGroupOrder),
     ),
   );
   return id;

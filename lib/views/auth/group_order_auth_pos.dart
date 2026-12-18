@@ -80,9 +80,9 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
     });
   }
 
-  ScanDepartmentResolution _resolveDepartmentForScan() {
+  int? _resolveDepartmentForScan() {
     final departments = ref.read(departmentsProvider).value ?? const [];
-    return resolveScanDepartment(
+    return resolveScanDepartmentId(
       selectedDepartmentId: _selectedDepartmentId,
       departmentIds: [for (final d in departments) d.id],
     );
@@ -178,16 +178,11 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
   }
 
   Future<void> _startAuth() async {
-    final resolution = _resolveDepartmentForScan();
-    if (resolution is ScanDepartmentRequired) {
-      showSelectDepartmentSnackBar(context);
-      return;
-    }
-    final departmentId = (resolution as ScanDepartmentReady).departmentId;
+    final departmentId = _resolveDepartmentForScan();
 
     await ref
         .read(authProvider.notifier)
-        .authenticateOnly(departmentId: departmentId);
+        .authenticateOnly(departmentId: departmentId, groupOrderOnly: true);
 
     final state = ref.read(authProvider);
     if (state.isStaffReady && state.staff != null) {
@@ -231,16 +226,13 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
           child: PosButton(
             color: AppColors.success,
             onPressed: () async {
-              final resolution = _resolveDepartmentForScan();
-              if (resolution is ScanDepartmentRequired) {
-                showSelectDepartmentSnackBar(context);
-                return;
-              }
-              final departmentId =
-                  (resolution as ScanDepartmentReady).departmentId;
+              final departmentId = _resolveDepartmentForScan();
               await ref
                   .read(authProvider.notifier)
-                  .authenticateWithNfcOnly(departmentId: departmentId);
+                  .authenticateWithNfcOnly(
+                    departmentId: departmentId,
+                    groupOrderOnly: true,
+                  );
               final state = ref.read(authProvider);
               if (state.isStaffReady && state.staff != null) {
                 await _placeGroupOrders(state.staff!);
@@ -528,8 +520,8 @@ class _GroupOrderAuthPosState extends ConsumerState<GroupOrderAuthPos> {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  "Select Department",
-                  style: Theme.of(context).textTheme.titleLarge,
+                  'Department (Optional)',
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 15),
                 DepartmentSearchField(

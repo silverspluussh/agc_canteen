@@ -60,9 +60,11 @@ class AppDatabase extends _$AppDatabase {
   /// A row the server still needs: pending/retryable, or parked long enough
   /// that the cooldown has expired.
   Expression<bool> _orderPushable(Orders t, String cutoff) {
-    final retryable = t.syncStatus.isIn([0, 3]) &
+    final retryable =
+        t.syncStatus.isIn([0, 3]) &
         t.syncAttempts.isSmallerThanValue(_maxOrderSyncAttempts);
-    final parked = _orderExhausted(t) &
+    final parked =
+        _orderExhausted(t) &
         (t.syncUpdatedAt.isNull() |
             t.syncUpdatedAt.isSmallerOrEqualValue(cutoff));
     return retryable | parked;
@@ -82,9 +84,11 @@ class AppDatabase extends _$AppDatabase {
       t.syncUpdatedAt.isBiggerThanValue(cutoff);
 
   Expression<bool> _functionOrderPushable(FunctionOrders t, String cutoff) {
-    final retryable = t.syncStatus.isIn([0, 3]) &
+    final retryable =
+        t.syncStatus.isIn([0, 3]) &
         t.syncAttempts.isSmallerThanValue(_maxOrderSyncAttempts);
-    final parked = _functionOrderExhausted(t) &
+    final parked =
+        _functionOrderExhausted(t) &
         (t.syncUpdatedAt.isNull() |
             t.syncUpdatedAt.isSmallerOrEqualValue(cutoff));
     return retryable | parked;
@@ -104,9 +108,11 @@ class AppDatabase extends _$AppDatabase {
       t.syncUpdatedAt.isBiggerThanValue(cutoff);
 
   Expression<bool> _bioDataPushable(BioDataEntries t, String cutoff) {
-    final retryable = t.syncStatus.isIn([0, 3]) &
+    final retryable =
+        t.syncStatus.isIn([0, 3]) &
         t.syncAttempts.isSmallerThanValue(_maxBioDataSyncAttempts);
-    final parked = _bioDataExhausted(t) &
+    final parked =
+        _bioDataExhausted(t) &
         (t.syncUpdatedAt.isNull() |
             t.syncUpdatedAt.isSmallerOrEqualValue(cutoff));
     return retryable | parked;
@@ -239,15 +245,13 @@ class AppDatabase extends _$AppDatabase {
   /// Gives every pre-existing bio-data row a durable uuid, derived from its own
   /// id so the value is deterministic and never collides.
   Future<void> _backfillBioDataUuids() async {
-    final missing = await (select(bioDataEntries)
-          ..where((t) => t.uuid.isNull()))
-        .get();
+    final missing = await (select(
+      bioDataEntries,
+    )..where((t) => t.uuid.isNull())).get();
 
     for (final row in missing) {
       await (update(bioDataEntries)..where((t) => t.id.equals(row.id))).write(
-        BioDataEntriesCompanion(
-          uuid: Value(_uuidV4()),
-        ),
+        BioDataEntriesCompanion(uuid: Value(_uuidV4())),
       );
     }
   }
@@ -327,7 +331,7 @@ class AppDatabase extends _$AppDatabase {
       await delete(contractorStaffTable).go();
       await delete(contractors).go();
       await delete(activityLogs).go();
-      });
+    });
   }
 
   Future<Map<String, int>> getSyncStats() async {
@@ -541,7 +545,8 @@ class AppDatabase extends _$AppDatabase {
 
   Future<int> countVisitors() => visitors.count().getSingle();
 
-  Future<int> countContractorStaff() => contractorStaffTable.count().getSingle();
+  Future<int> countContractorStaff() =>
+      contractorStaffTable.count().getSingle();
 
   Future<int> countDependents() => dependents.count().getSingle();
 
@@ -590,9 +595,9 @@ class AppDatabase extends _$AppDatabase {
     if (keepIds.isEmpty) {
       return (delete(sites)..where((t) => t.syncStatus.equals(2))).go();
     }
-    final toDelete = await (select(sites)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      sites,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteSite(record.id);
     }
@@ -640,9 +645,9 @@ class AppDatabase extends _$AppDatabase {
     if (keepIds.isEmpty) {
       return (delete(departments)..where((t) => t.syncStatus.equals(2))).go();
     }
-    final toDelete = await (select(departments)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      departments,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteDepartment(record.id);
     }
@@ -670,8 +675,11 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
-  Future<void> updateShift(int id, ShiftsCompanion shift,
-      {List<int> mealTypeIds = const []}) async {
+  Future<void> updateShift(
+    int id,
+    ShiftsCompanion shift, {
+    List<int> mealTypeIds = const [],
+  }) async {
     await transaction(() async {
       await (update(shifts)..where((t) => t.id.equals(id))).write(shift);
       if (mealTypeIds.isNotEmpty) {
@@ -733,9 +741,9 @@ class AppDatabase extends _$AppDatabase {
     if (keepIds.isEmpty) {
       return (delete(shifts)..where((t) => t.syncStatus.equals(2))).go();
     }
-    final toDelete = await (select(shifts)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      shifts,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteShift(record.id);
     }
@@ -785,9 +793,9 @@ class AppDatabase extends _$AppDatabase {
     if (keepIds.isEmpty) {
       return (delete(kitchens)..where((t) => t.syncStatus.equals(2))).go();
     }
-    final toDelete = await (select(kitchens)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      kitchens,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteKitchen(record.id);
     }
@@ -815,9 +823,9 @@ class AppDatabase extends _$AppDatabase {
     if (keepIds.isEmpty) {
       return (delete(menuTypes)..where((t) => t.syncStatus.equals(2))).go();
     }
-    final toDelete = await (select(menuTypes)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      menuTypes,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteMenuType(record.id);
     }
@@ -863,14 +871,14 @@ class AppDatabase extends _$AppDatabase {
   /// Deletes synced MealType records whose IDs are not in [keepIds].
   Future<int> deleteMealTypesNotIn(Set<int> keepIds) async {
     if (keepIds.isEmpty) {
-      final deleted = await (delete(mealTypes)
-            ..where((t) => t.syncStatus.equals(2)))
-          .go();
+      final deleted = await (delete(
+        mealTypes,
+      )..where((t) => t.syncStatus.equals(2))).go();
       return deleted;
     }
-    final toDelete = await (select(mealTypes)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      mealTypes,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteMealType(record.id);
     }
@@ -897,8 +905,11 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
-  Future<void> updateStaff(int id, StaffCompanion staff,
-      {List<int> kitchenIds = const []}) async {
+  Future<void> updateStaff(
+    int id,
+    StaffCompanion staff, {
+    List<int> kitchenIds = const [],
+  }) async {
     await transaction(() async {
       await (update(this.staff)..where((t) => t.id.equals(id))).write(staff);
       if (kitchenIds.isNotEmpty) {
@@ -924,10 +935,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<StaffData>> getAllStaff() => select(staff).get();
 
-  Future<List<StaffData>> searchStaff(
-    String query, {
-    int limit = 20,
-  }) async {
+  Future<List<StaffData>> searchStaff(String query, {int limit = 20}) async {
     final trimmed = query.trim();
     final queryBuilder = select(staff)
       ..orderBy([(t) => OrderingTerm(expression: t.firstName)])
@@ -981,9 +989,9 @@ class AppDatabase extends _$AppDatabase {
       }
       return toDelete.length;
     }
-    final toDelete = await (select(staff)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      staff,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteStaff(record.id);
     }
@@ -996,9 +1004,9 @@ class AppDatabase extends _$AppDatabase {
       into(staffKitchens).insert(entry);
 
   Future<void> deleteStaffKitchen(int staffId, int kitchenId) =>
-      (delete(staffKitchens)
-            ..where((t) =>
-                t.staffId.equals(staffId) & t.kitchenId.equals(kitchenId)))
+      (delete(staffKitchens)..where(
+            (t) => t.staffId.equals(staffId) & t.kitchenId.equals(kitchenId),
+          ))
           .go();
 
   Future<void> deleteStaffKitchensByStaff(int staffId) =>
@@ -1017,7 +1025,10 @@ class AppDatabase extends _$AppDatabase {
       await deleteStaffKitchensByStaff(staffId);
       for (final kid in kitchenIds) {
         await into(staffKitchens).insert(
-          StaffKitchensCompanion(staffId: Value(staffId), kitchenId: Value(kid)),
+          StaffKitchensCompanion(
+            staffId: Value(staffId),
+            kitchenId: Value(kid),
+          ),
         );
       }
     });
@@ -1029,28 +1040,39 @@ class AppDatabase extends _$AppDatabase {
       into(dependentKitchens).insert(entry);
 
   Future<void> deleteDependentKitchen(int dependentId, int kitchenId) =>
-      (delete(dependentKitchens)
-            ..where((t) =>
-                t.dependentId.equals(dependentId) & t.kitchenId.equals(kitchenId)))
+      (delete(dependentKitchens)..where(
+            (t) =>
+                t.dependentId.equals(dependentId) &
+                t.kitchenId.equals(kitchenId),
+          ))
           .go();
 
-  Future<void> deleteDependentKitchensByDependent(int dependentId) =>
-      (delete(dependentKitchens)..where((t) => t.dependentId.equals(dependentId))).go();
+  Future<void> deleteDependentKitchensByDependent(int dependentId) => (delete(
+    dependentKitchens,
+  )..where((t) => t.dependentId.equals(dependentId))).go();
 
   Future<List<DependentKitchen>> getDependentKitchens(int dependentId) =>
-      (select(dependentKitchens)..where((t) => t.dependentId.equals(dependentId))).get();
+      (select(
+        dependentKitchens,
+      )..where((t) => t.dependentId.equals(dependentId))).get();
 
   Future<List<int>> getDependentKitchenIds(int dependentId) async {
     final rows = await getDependentKitchens(dependentId);
     return rows.map((r) => r.kitchenId).toList();
   }
 
-  Future<void> setDependentKitchens(int dependentId, List<int> kitchenIds) async {
+  Future<void> setDependentKitchens(
+    int dependentId,
+    List<int> kitchenIds,
+  ) async {
     await transaction(() async {
       await deleteDependentKitchensByDependent(dependentId);
       for (final kid in kitchenIds) {
         await into(dependentKitchens).insert(
-          DependentKitchensCompanion(dependentId: Value(dependentId), kitchenId: Value(kid)),
+          DependentKitchensCompanion(
+            dependentId: Value(dependentId),
+            kitchenId: Value(kid),
+          ),
         );
       }
     });
@@ -1058,32 +1080,50 @@ class AppDatabase extends _$AppDatabase {
 
   // ─── ContractorStaffKitchens ───────────────────────────────
 
-  Future<void> insertContractorStaffKitchen(ContractorStaffKitchensCompanion entry) =>
-      into(contractorStaffKitchens).insert(entry);
+  Future<void> insertContractorStaffKitchen(
+    ContractorStaffKitchensCompanion entry,
+  ) => into(contractorStaffKitchens).insert(entry);
 
-  Future<void> deleteContractorStaffKitchen(int contractorStaffId, int kitchenId) =>
-      (delete(contractorStaffKitchens)
-            ..where((t) =>
-                t.contractorStaffId.equals(contractorStaffId) & t.kitchenId.equals(kitchenId)))
+  Future<void> deleteContractorStaffKitchen(
+    int contractorStaffId,
+    int kitchenId,
+  ) =>
+      (delete(contractorStaffKitchens)..where(
+            (t) =>
+                t.contractorStaffId.equals(contractorStaffId) &
+                t.kitchenId.equals(kitchenId),
+          ))
           .go();
 
-  Future<void> deleteContractorStaffKitchensByContractorStaff(int contractorStaffId) =>
-      (delete(contractorStaffKitchens)..where((t) => t.contractorStaffId.equals(contractorStaffId))).go();
+  Future<void> deleteContractorStaffKitchensByContractorStaff(
+    int contractorStaffId,
+  ) => (delete(
+    contractorStaffKitchens,
+  )..where((t) => t.contractorStaffId.equals(contractorStaffId))).go();
 
-  Future<List<ContractorStaffKitchen>> getContractorStaffKitchens(int contractorStaffId) =>
-      (select(contractorStaffKitchens)..where((t) => t.contractorStaffId.equals(contractorStaffId))).get();
+  Future<List<ContractorStaffKitchen>> getContractorStaffKitchens(
+    int contractorStaffId,
+  ) => (select(
+    contractorStaffKitchens,
+  )..where((t) => t.contractorStaffId.equals(contractorStaffId))).get();
 
   Future<List<int>> getContractorStaffKitchenIds(int contractorStaffId) async {
     final rows = await getContractorStaffKitchens(contractorStaffId);
     return rows.map((r) => r.kitchenId).toList();
   }
 
-  Future<void> setContractorStaffKitchens(int contractorStaffId, List<int> kitchenIds) async {
+  Future<void> setContractorStaffKitchens(
+    int contractorStaffId,
+    List<int> kitchenIds,
+  ) async {
     await transaction(() async {
       await deleteContractorStaffKitchensByContractorStaff(contractorStaffId);
       for (final kid in kitchenIds) {
         await into(contractorStaffKitchens).insert(
-          ContractorStaffKitchensCompanion(contractorStaffId: Value(contractorStaffId), kitchenId: Value(kid)),
+          ContractorStaffKitchensCompanion(
+            contractorStaffId: Value(contractorStaffId),
+            kitchenId: Value(kid),
+          ),
         );
       }
     });
@@ -1095,16 +1135,19 @@ class AppDatabase extends _$AppDatabase {
       into(visitorKitchens).insert(entry);
 
   Future<void> deleteVisitorKitchen(int visitorId, int kitchenId) =>
-      (delete(visitorKitchens)
-            ..where((t) =>
-                t.visitorId.equals(visitorId) & t.kitchenId.equals(kitchenId)))
+      (delete(visitorKitchens)..where(
+            (t) =>
+                t.visitorId.equals(visitorId) & t.kitchenId.equals(kitchenId),
+          ))
           .go();
 
-  Future<void> deleteVisitorKitchensByVisitor(int visitorId) =>
-      (delete(visitorKitchens)..where((t) => t.visitorId.equals(visitorId))).go();
+  Future<void> deleteVisitorKitchensByVisitor(int visitorId) => (delete(
+    visitorKitchens,
+  )..where((t) => t.visitorId.equals(visitorId))).go();
 
-  Future<List<VisitorKitchen>> getVisitorKitchens(int visitorId) =>
-      (select(visitorKitchens)..where((t) => t.visitorId.equals(visitorId))).get();
+  Future<List<VisitorKitchen>> getVisitorKitchens(int visitorId) => (select(
+    visitorKitchens,
+  )..where((t) => t.visitorId.equals(visitorId))).get();
 
   Future<List<int>> getVisitorKitchenIds(int visitorId) async {
     final rows = await getVisitorKitchens(visitorId);
@@ -1116,7 +1159,10 @@ class AppDatabase extends _$AppDatabase {
       await deleteVisitorKitchensByVisitor(visitorId);
       for (final kid in kitchenIds) {
         await into(visitorKitchens).insert(
-          VisitorKitchensCompanion(visitorId: Value(visitorId), kitchenId: Value(kid)),
+          VisitorKitchensCompanion(
+            visitorId: Value(visitorId),
+            kitchenId: Value(kid),
+          ),
         );
       }
     });
@@ -1153,10 +1199,9 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Dependent>> getDependentsByContractorStaff(
     int contractorStaffId,
-  ) =>
-      (select(dependents)
-            ..where((t) => t.contractorStaffId.equals(contractorStaffId)))
-          .get();
+  ) => (select(
+    dependents,
+  )..where((t) => t.contractorStaffId.equals(contractorStaffId))).get();
 
   // ─── DependentVisits ───────────────────────────────────────
 
@@ -1165,29 +1210,32 @@ class AppDatabase extends _$AppDatabase {
     InsertMode mode = InsertMode.insert,
   }) => into(dependentVisits).insert(visit, mode: mode);
 
-  Future<void> deleteDependentVisitsByDependent(int dependentId) =>
-      (delete(dependentVisits)..where((t) => t.dependentId.equals(dependentId)))
-          .go();
+  Future<void> deleteDependentVisitsByDependent(int dependentId) => (delete(
+    dependentVisits,
+  )..where((t) => t.dependentId.equals(dependentId))).go();
 
   Future<int> deleteDependentVisitsNotIn(
     int dependentId,
     Set<int> keepIds,
   ) async {
     if (keepIds.isEmpty) {
-      return (delete(dependentVisits)
-            ..where((t) =>
-                t.dependentId.equals(dependentId) & t.syncStatus.equals(2)))
+      return (delete(dependentVisits)..where(
+            (t) => t.dependentId.equals(dependentId) & t.syncStatus.equals(2),
+          ))
           .go();
     }
-    final toDelete = await (select(dependentVisits)
-          ..where((t) =>
-              t.dependentId.equals(dependentId) &
-              t.syncStatus.equals(2) &
-              t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete =
+        await (select(dependentVisits)..where(
+              (t) =>
+                  t.dependentId.equals(dependentId) &
+                  t.syncStatus.equals(2) &
+                  t.id.isNotIn(keepIds),
+            ))
+            .get();
     for (final record in toDelete) {
-      await (delete(dependentVisits)..where((t) => t.id.equals(record.id)))
-          .go();
+      await (delete(
+        dependentVisits,
+      )..where((t) => t.id.equals(record.id))).go();
     }
     return toDelete.length;
   }
@@ -1204,11 +1252,13 @@ class AppDatabase extends _$AppDatabase {
     String day,
   ) =>
       (select(dependentVisits)
-            ..where((t) =>
-                t.dependentId.equals(dependentId) &
-                t.status.isNotValue('cancelled') &
-                t.startDate.isSmallerOrEqualValue(day) &
-                t.endDate.isBiggerOrEqualValue(day))
+            ..where(
+              (t) =>
+                  t.dependentId.equals(dependentId) &
+                  t.status.isNotValue('cancelled') &
+                  t.startDate.isSmallerOrEqualValue(day) &
+                  t.endDate.isBiggerOrEqualValue(day),
+            )
             ..orderBy([(t) => OrderingTerm.desc(t.endDate)])
             ..limit(1))
           .getSingleOrNull();
@@ -1248,9 +1298,9 @@ class AppDatabase extends _$AppDatabase {
       }
       return toDelete.length;
     }
-    final toDelete = await (select(dependents)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      dependents,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteDependent(record.id);
     }
@@ -1277,9 +1327,9 @@ class AppDatabase extends _$AppDatabase {
     if (keepIds.isEmpty) {
       return (delete(cards)..where((t) => t.syncStatus.equals(2))).go();
     }
-    final toDelete = await (select(cards)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      cards,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteCard(record.id);
     }
@@ -1360,9 +1410,11 @@ class AppDatabase extends _$AppDatabase {
   }) => into(contractorStaffTable).insert(cStaff, mode: mode);
 
   Future<void> updateContractorStaff(
-          int id, ContractorStaffTableCompanion cStaff) =>
-      (update(contractorStaffTable)..where((t) => t.id.equals(id)))
-          .write(cStaff);
+    int id,
+    ContractorStaffTableCompanion cStaff,
+  ) => (update(
+    contractorStaffTable,
+  )..where((t) => t.id.equals(id))).write(cStaff);
 
   Future<void> deleteContractorStaff(int id) async {
     await transaction(() async {
@@ -1372,22 +1424,21 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
-  Future<void> deleteContractorStaffByContractor(int contractorId) =>
-      (delete(contractorStaffTable)
-            ..where((t) => t.contractorId.equals(contractorId)))
-          .go();
+  Future<void> deleteContractorStaffByContractor(int contractorId) => (delete(
+    contractorStaffTable,
+  )..where((t) => t.contractorId.equals(contractorId))).go();
 
   Future<List<ContractorStaffTableData>> getAllContractorStaff() =>
       select(contractorStaffTable).get();
-  Future<ContractorStaffTableData?> getContractorStaff(int id) =>
-      (select(contractorStaffTable)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
+  Future<ContractorStaffTableData?> getContractorStaff(int id) => (select(
+    contractorStaffTable,
+  )..where((t) => t.id.equals(id))).getSingleOrNull();
 
   Future<List<ContractorStaffTableData>> getContractorStaffByContractor(
-          int contractorId) =>
-      (select(contractorStaffTable)
-            ..where((t) => t.contractorId.equals(contractorId)))
-          .get();
+    int contractorId,
+  ) => (select(
+    contractorStaffTable,
+  )..where((t) => t.contractorId.equals(contractorId))).get();
 
   Future<void> markContractorStaffSynced(int id) =>
       (update(contractorStaffTable)..where((t) => t.id.equals(id))).write(
@@ -1416,9 +1467,9 @@ class AppDatabase extends _$AppDatabase {
       }
       return toDelete.length;
     }
-    final toDelete = await (select(contractorStaffTable)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      contractorStaffTable,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteContractorStaff(record.id);
     }
@@ -1474,9 +1525,9 @@ class AppDatabase extends _$AppDatabase {
       }
       return toDelete.length;
     }
-    final toDelete = await (select(visitors)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      visitors,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteVisitor(record.id);
     }
@@ -1548,13 +1599,13 @@ class AppDatabase extends _$AppDatabase {
   Future<int> deleteUsersNotIn(Set<int> keepIds) async {
     List<User> toDelete;
     if (keepIds.isEmpty) {
-      toDelete = await (select(users)
-            ..where((t) => t.syncStatus.equals(2)))
-          .get();
+      toDelete = await (select(
+        users,
+      )..where((t) => t.syncStatus.equals(2))).get();
     } else {
-      toDelete = await (select(users)
-            ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-          .get();
+      toDelete = await (select(
+        users,
+      )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     }
     for (final user in toDelete) {
       await deleteUser(user.id);
@@ -1651,8 +1702,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<List<Order>> getFailedOrders() {
     final cutoff = _failedRetryCutoff;
-    return (select(orders)..where((t) => _orderAwaitingRetry(t, cutoff)))
-        .get();
+    return (select(orders)..where((t) => _orderAwaitingRetry(t, cutoff))).get();
   }
 
   /// Distinct people (ordered_by_id) who received a voucher in the range.
@@ -1668,7 +1718,8 @@ class AppDatabase extends _$AppDatabase {
     );
     clauses.add('ordered_by_id IS NOT NULL');
 
-    final sql = 'SELECT COUNT(DISTINCT ordered_by_id) AS c FROM orders ${_whereSql(clauses)}';
+    final sql =
+        'SELECT COUNT(DISTINCT ordered_by_id) AS c FROM orders ${_whereSql(clauses)}';
     final row = await customSelect(
       sql,
       variables: orderVars,
@@ -1696,7 +1747,8 @@ class AppDatabase extends _$AppDatabase {
       variables: orderVars,
     );
 
-    final sql = '''
+    final sql =
+        '''
 SELECT $column AS k, COUNT(*) AS c FROM orders ${_whereSql(clauses)}
 GROUP BY $column
 ''';
@@ -1785,10 +1837,7 @@ GROUP BY $column
     );
 
     final limitVars = <Variable>[
-      if (limit != null) ...[
-        Variable<int>(limit),
-        Variable<int>(offset),
-      ],
+      if (limit != null) ...[Variable<int>(limit), Variable<int>(offset)],
     ];
 
     final sql =
@@ -1872,9 +1921,8 @@ SELECT COUNT(*) AS c FROM (
 
   /// Re-arms parked orders for an immediate, operator-requested retry: resets
   /// the attempt budget so one new failure does not immediately re-park them.
-  Future<int> rearmFailedOrders() => (update(orders)
-        ..where((t) => _orderExhausted(t)))
-      .write(
+  Future<int> rearmFailedOrders() =>
+      (update(orders)..where((t) => _orderExhausted(t))).write(
         OrdersCompanion(
           syncStatus: const Value(3),
           syncAttempts: const Value(0),
@@ -1917,13 +1965,13 @@ SELECT COUNT(*) AS c FROM (
   }
 
   Future<FunctionOrder?> getFunctionOrder(int id) =>
-      (select(functionOrders)..where((t) => t.id.equals(id)))
-          .getSingleOrNull();
+      (select(functionOrders)..where((t) => t.id.equals(id))).getSingleOrNull();
 
   Future<List<FunctionOrder>> getAllFunctionOrders() =>
       (select(functionOrders)..orderBy([
-          (t) => OrderingTerm(expression: t.createdAt, mode: OrderingMode.desc),
-        ]))
+            (t) =>
+                OrderingTerm(expression: t.createdAt, mode: OrderingMode.desc),
+          ]))
           .get();
 
   Future<List<FunctionOrder>> getUnsyncedFunctionOrders({
@@ -1977,9 +2025,8 @@ SELECT COUNT(*) AS c FROM (
   }
 
   /// Re-arms parked function orders for an immediate retry.
-  Future<int> rearmFailedFunctionOrders() => (update(functionOrders)
-        ..where((t) => _functionOrderExhausted(t)))
-      .write(
+  Future<int> rearmFailedFunctionOrders() =>
+      (update(functionOrders)..where((t) => _functionOrderExhausted(t))).write(
         FunctionOrdersCompanion(
           syncStatus: const Value(3),
           syncAttempts: const Value(0),
@@ -1994,9 +2041,9 @@ SELECT COUNT(*) AS c FROM (
     List<FunctionIssuedPersonsCompanion> rows,
   ) async {
     await transaction(() async {
-      await (delete(functionIssuedPersons)
-            ..where((t) => t.functionId.equals(functionId)))
-          .go();
+      await (delete(
+        functionIssuedPersons,
+      )..where((t) => t.functionId.equals(functionId))).go();
       if (rows.isNotEmpty) {
         await batch((b) => b.insertAll(functionIssuedPersons, rows));
       }
@@ -2012,14 +2059,14 @@ SELECT COUNT(*) AS c FROM (
     String employeeType,
     int personId,
   ) async {
-    final row = await (select(functionIssuedPersons)
-          ..where(
-            (t) =>
-                t.functionId.equals(functionId) &
-                t.employeeType.equals(employeeType) &
-                t.personId.equals(personId),
-          ))
-        .getSingleOrNull();
+    final row =
+        await (select(functionIssuedPersons)..where(
+              (t) =>
+                  t.functionId.equals(functionId) &
+                  t.employeeType.equals(employeeType) &
+                  t.personId.equals(personId),
+            ))
+            .getSingleOrNull();
     return row != null;
   }
 
@@ -2054,8 +2101,7 @@ SELECT COUNT(*) AS c FROM (
   Future<void> updatePosDevice(int id, PosDevicesCompanion device) =>
       (update(posDevices)..where((t) => t.id.equals(id))).write(device);
 
-  Future<void> deletePosDevice() =>
-      delete(posDevices).go();
+  Future<void> deletePosDevice() => delete(posDevices).go();
 
   Future<List<PosDevice>> getAllPosDevices() => select(posDevices).get();
   Future<PosDevice?> getPosDevice(int id) =>
@@ -2066,8 +2112,9 @@ SELECT COUNT(*) AS c FROM (
   /// kitchen recorded, and null when nothing is known yet.
   Future<String?> getRegisteredKitchenName() async {
     final devices = await getAllPosDevices();
-    final deviceKitchen =
-        devices.isNotEmpty ? devices.first.kitchenName?.trim() : null;
+    final deviceKitchen = devices.isNotEmpty
+        ? devices.first.kitchenName?.trim()
+        : null;
     if (deviceKitchen != null && deviceKitchen.isNotEmpty) {
       return deviceKitchen;
     }
@@ -2078,22 +2125,19 @@ SELECT COUNT(*) AS c FROM (
   Future<List<PosDevice>> getUnsyncedPosDevices() =>
       (select(posDevices)..where((t) => t.syncStatus.isNotValue(2))).get();
 
-  Future<void> markPosDeviceSynced() =>
-      (update(posDevices)).write(
-        PosDevicesCompanion(
-          syncStatus: const Value(2),
-          syncUpdatedAt: Value(DateTime.now().toIso8601String()),
-        ),
-      );
+  Future<void> markPosDeviceSynced() => (update(posDevices)).write(
+    PosDevicesCompanion(
+      syncStatus: const Value(2),
+      syncUpdatedAt: Value(DateTime.now().toIso8601String()),
+    ),
+  );
 
-  Future<void> markPosDeviceFailed() =>
-      (update(posDevices)).write(
-        PosDevicesCompanion(
-          syncStatus: const Value(3),
-          syncUpdatedAt: Value(DateTime.now().toIso8601String()),
-        ),
-      );
-
+  Future<void> markPosDeviceFailed() => (update(posDevices)).write(
+    PosDevicesCompanion(
+      syncStatus: const Value(3),
+      syncUpdatedAt: Value(DateTime.now().toIso8601String()),
+    ),
+  );
 
   // ─── BioDataEntries ────────────────────────────────
 
@@ -2105,9 +2149,9 @@ SELECT COUNT(*) AS c FROM (
     BioDataEntriesCompanion entry, {
     InsertMode mode = InsertMode.insert,
   }) => into(bioDataEntries).insert(
-        entry.uuid.present ? entry : entry.copyWith(uuid: Value(_uuidV4())),
-        mode: mode,
-      );
+    entry.uuid.present ? entry : entry.copyWith(uuid: Value(_uuidV4())),
+    mode: mode,
+  );
 
   Future<void> updateBioData(int id, BioDataEntriesCompanion entry) =>
       (update(bioDataEntries)..where((t) => t.id.equals(id))).write(entry);
@@ -2118,14 +2162,17 @@ SELECT COUNT(*) AS c FROM (
   Future<void> deleteBioDataByStaff(int staffId) =>
       (delete(bioDataEntries)..where((t) => t.staffId.equals(staffId))).go();
 
-  Future<void> deleteBioDataByDependent(int dependentId) =>
-      (delete(bioDataEntries)..where((t) => t.dependentId.equals(dependentId))).go();
+  Future<void> deleteBioDataByDependent(int dependentId) => (delete(
+    bioDataEntries,
+  )..where((t) => t.dependentId.equals(dependentId))).go();
 
-  Future<void> deleteBioDataByContractorStaff(int contractorStaffId) =>
-      (delete(bioDataEntries)..where((t) => t.contractorStaffId.equals(contractorStaffId))).go();
+  Future<void> deleteBioDataByContractorStaff(int contractorStaffId) => (delete(
+    bioDataEntries,
+  )..where((t) => t.contractorStaffId.equals(contractorStaffId))).go();
 
-  Future<void> deleteBioDataByVisitor(int visitorId) =>
-      (delete(bioDataEntries)..where((t) => t.visitorId.equals(visitorId))).go();
+  Future<void> deleteBioDataByVisitor(int visitorId) => (delete(
+    bioDataEntries,
+  )..where((t) => t.visitorId.equals(visitorId))).go();
 
   Future<List<BioDataEntry>> getAllBioData() => select(bioDataEntries).get();
 
@@ -2139,22 +2186,26 @@ SELECT COUNT(*) AS c FROM (
     bioDataEntries,
   )..where((t) => t.staffId.equals(staffId) & t.isActive.equals(true))).get();
 
-  Future<List<BioDataEntry>> getActiveBioData() => (select(
-    bioDataEntries,
-  )..where((t) => t.isActive.equals(true))).get();
+  Future<List<BioDataEntry>> getActiveBioData() =>
+      (select(bioDataEntries)..where((t) => t.isActive.equals(true))).get();
   Future<List<BioDataEntry>> getActiveBioDataByDependent(int dependentId) =>
-      (select(bioDataEntries)
-            ..where((t) => t.dependentId.equals(dependentId) & t.isActive.equals(true)))
+      (select(bioDataEntries)..where(
+            (t) => t.dependentId.equals(dependentId) & t.isActive.equals(true),
+          ))
           .get();
   Future<List<BioDataEntry>> getActiveBioDataByContractorStaff(
-          int contractorStaffId) =>
-      (select(bioDataEntries)
-            ..where(
-                (t) => t.contractorStaffId.equals(contractorStaffId) & t.isActive.equals(true)))
+    int contractorStaffId,
+  ) =>
+      (select(bioDataEntries)..where(
+            (t) =>
+                t.contractorStaffId.equals(contractorStaffId) &
+                t.isActive.equals(true),
+          ))
           .get();
   Future<List<BioDataEntry>> getActiveBioDataByVisitor(int visitorId) =>
-      (select(bioDataEntries)
-            ..where((t) => t.visitorId.equals(visitorId) & t.isActive.equals(true)))
+      (select(bioDataEntries)..where(
+            (t) => t.visitorId.equals(visitorId) & t.isActive.equals(true),
+          ))
           .get();
 
   /// Resolves the owning department for every active fingerprint template.
@@ -2216,8 +2267,17 @@ SELECT COUNT(*) AS c FROM (
       ..where(staff.departmentId.isNotNull());
     final rows = await query.get();
     return {
-      for (final row in rows) row.read(staff.id)!: row.read(staff.departmentId)!,
+      for (final row in rows)
+        row.read(staff.id)!: row.read(staff.departmentId)!,
     };
+  }
+
+  Future<Set<int>> groupOrderEligibleStaffIds() async {
+    final query = selectOnly(staff)
+      ..addColumns([staff.id])
+      ..where(staff.allowGroupOrder.equals(true));
+    final rows = await query.get();
+    return {for (final row in rows) row.read(staff.id)!};
   }
 
   Future<Map<int, int>> _departmentIdByContractorStaff() async {
@@ -2227,9 +2287,18 @@ SELECT COUNT(*) AS c FROM (
     final rows = await query.get();
     return {
       for (final row in rows)
-        row.read(contractorStaffTable.id)!:
-            row.read(contractorStaffTable.departmentId)!,
+        row.read(contractorStaffTable.id)!: row.read(
+          contractorStaffTable.departmentId,
+        )!,
     };
+  }
+
+  Future<Set<int>> groupOrderEligibleContractorStaffIds() async {
+    final query = selectOnly(contractorStaffTable)
+      ..addColumns([contractorStaffTable.id])
+      ..where(contractorStaffTable.allowGroupOrder.equals(true));
+    final rows = await query.get();
+    return {for (final row in rows) row.read(contractorStaffTable.id)!};
   }
 
   Future<Map<int, int>> _departmentIdByVisitor() async {
@@ -2323,9 +2392,8 @@ SELECT COUNT(*) AS c FROM (
   }
 
   /// Re-arms parked bio-data rows for an immediate retry.
-  Future<int> rearmFailedBioData() => (update(bioDataEntries)
-        ..where((t) => _bioDataExhausted(t)))
-      .write(
+  Future<int> rearmFailedBioData() =>
+      (update(bioDataEntries)..where((t) => _bioDataExhausted(t))).write(
         BioDataEntriesCompanion(
           syncStatus: const Value(3),
           syncAttempts: const Value(0),
@@ -2340,11 +2408,13 @@ SELECT COUNT(*) AS c FROM (
 
   Future<int> deleteBioDataNotIn(Set<int> keepIds) async {
     if (keepIds.isEmpty) {
-      return (delete(bioDataEntries)..where((t) => t.syncStatus.equals(2))).go();
+      return (delete(
+        bioDataEntries,
+      )..where((t) => t.syncStatus.equals(2))).go();
     }
-    final toDelete = await (select(bioDataEntries)
-          ..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete = await (select(
+      bioDataEntries,
+    )..where((t) => t.syncStatus.equals(2) & t.id.isNotIn(keepIds))).get();
     for (final record in toDelete) {
       await deleteBioData(record.id);
     }
@@ -2352,9 +2422,14 @@ SELECT COUNT(*) AS c FROM (
   }
 
   Future<int> deleteStaffBioDataNotIn(Set<int> keepIds) async {
-    final toDelete = await (select(bioDataEntries)
-          ..where((t) => t.staffId.isNotNull() & t.syncStatus.equals(2) & t.id.isNotIn(keepIds)))
-        .get();
+    final toDelete =
+        await (select(bioDataEntries)..where(
+              (t) =>
+                  t.staffId.isNotNull() &
+                  t.syncStatus.equals(2) &
+                  t.id.isNotIn(keepIds),
+            ))
+            .get();
     for (final record in toDelete) {
       await deleteBioData(record.id);
     }
@@ -2405,7 +2480,11 @@ SELECT COUNT(*) AS c FROM (
   ///
   /// Group vouchers are rows in [orders] like any other order, so the retired
   /// `group_orders` table is not consulted here.
-  Future<String> nextOrderCode(String typeChar, int posId, int kitchenId) async {
+  Future<String> nextOrderCode(
+    String typeChar,
+    int posId,
+    int kitchenId,
+  ) async {
     return transaction(() async {
       final prefix = 'ASG$typeChar$posId-$kitchenId-';
 
@@ -2425,5 +2504,4 @@ SELECT COUNT(*) AS c FROM (
       return '$prefix${next.toString().padLeft(4, '0')}';
     });
   }
-
 }
